@@ -1,3 +1,6 @@
+import { sceneVS, sceneFS, sunVS, sunFS, skyVS, skyFS, backdropFS } from "./lighting.mjs";
+import { onSquare, student } from "./walkers.mjs";
+import { library } from "./architecture.mjs";
 // North-up SWEREF coordinates in metres, with positive y towards the south.
 // Geometry is kept in local tiles so camera motion never rebuilds the city.
 export function elevation(grid) {
@@ -23,14 +26,16 @@ export function camera(w, h, c, height, flat = false) {
     si = Math.sin(c.angle),
     ct = Math.cos(c.tilt),
     st = Math.sin(c.tilt);
-  const z0 = height(c.x, c.y),
-    dist = (c.span * 2.35) / Math.max(0.4, Math.min(1, w / h));
+  const z0 = height(c.x, c.y) + (c.square ? 5.9 : 0),
+    dist = c.square ? 32 : (c.span * 2.35) / Math.max(0.4, Math.min(1, w / h));
   const k = flat ? 0 : 1 / dist;
   function project(x, y, z = height(x, y)) {
     const u = co * (x - c.x) - si * (y - c.y),
       v = si * (x - c.x) + co * (y - c.y),
       dz = z - z0;
-    const f = scale / (1 - k * (v * st + dz * ct));
+    const denom = 1 - k * (v * st + dz * ct);
+    if (denom <= 0.03) return [Infinity, Infinity];
+    const f = scale / denom;
     return [w / 2 + u * f, h / 2 + (v * ct - dz * st) * f];
   }
   function ground(px, py) {
@@ -69,25 +74,37 @@ function geometry() {
     array[i++] = v;
     array[i++] = kind;
   }
-  return { vertex, get: () => array.subarray(0, i) };
+  return {
+    vertex,
+    get: () => array.subarray(0, i),
+    clear: () => {
+      i = 0;
+    },
+  };
 }
-function tile(blocks, z) {
+export function tile(blocks, z) {
   const { vertex: v, get } = geometry();
   function top(p, t, rgb, lit = 1) {
     for (const [x, y] of p) v(x, y, t, rgb, lit);
   }
-  function wall(x, y, u, w, b, t, color, windows = true, sign = 1) {
+  function wall(x, y, u, w, b, t, color, windows = true, material = 2) {
     const len = Math.hypot(u - x, w - y) || 1;
-    let lum = 0.82 + ((0.17 * ((u - x) * 0.47 - (w - y) * 0.88)) / len) * sign;
-    const kind = windows ? 2 : 1,
-      wide = Math.max(1, Math.round(len / 3.6)),
-      hi = Math.max(1, Math.round((t - b) / 3.3));
+    const lum = 1;
+    const kind = windows ? material : 1,
+      wide = Math.max(1, Math.round(len / (material === 7 ? 2.45 : 3.3))),
+      hi = Math.max(1, Math.round((t - b) / 3.85));
     v(x, y, t, color, lum, 0, 0, kind);
     v(u, w, t, color, lum, wide, 0, kind);
     v(u, w, b, color, lum * 0.7, wide, hi, kind);
     v(x, y, t, color, lum, 0, 0, kind);
     v(x, y, b, color, lum * 0.7, 0, hi, kind);
     v(u, w, b, color, lum * 0.7, wide, hi, kind);
+  }
+  function turbine(x, y, r, z) {
+    for (let i = 0; i < 10; i++) {
+      const at = (k) => [x + r * Math.cos((k * Math.PI) / 5), y + r * Math.sin((k * Math.PI) / 5)];
+      top([[x, y], at(i), at(i + 1)], z + 0.04, 0x565e61);
+    }
   }
   function turret(x, y, r, b, shoulder, summit, wallColor, roof, n = 8) {
     for (let i = 0; i < n; i++) {
@@ -133,14 +150,14 @@ function tile(blocks, z) {
     const seed = Math.abs(Math.sin(x * 9.39 + y * 7.33) * 1728) % 1;
     const h = dm / 10,
       base = z(x, y),
-      t = base + h;
+      t = base + (s === 5 ? 10 : h);
     const r =
       s === 5
-        ? 0x51727a
+        ? 0x697578
         : s === 6
-          ? 0x798184
+          ? 0x747775
           : s === 7
-            ? 0x979fa0
+            ? 0xa7a6a1
             : s === 2
               ? 0x47535d
               : h > 9
@@ -150,11 +167,11 @@ function tile(blocks, z) {
                   ];
     const color =
       s === 5
-        ? 0xb7d2d2
+        ? 0x494447
         : s === 6
-          ? 0xc57957
+          ? 0xae5945
           : s === 7
-            ? 0xe9deca
+            ? 0xe0c6a6
             : s === 2
               ? 0xead8ae
               : [0xf5ebd7, 0xe4c191, 0xeeeeeb, 0xd78e6a, 0xf2e5cc, 0xe9d2b7][
@@ -172,39 +189,54 @@ function tile(blocks, z) {
           base - 3,
           t,
           color,
-          h > 4 && s !== 1,
+          h > 4 &&
+            s !== 1 &&
+            s !== 5 &&
+            (s < 6 || Math.hypot(pts[2 * i] - pts[2 * j], pts[2 * i + 1] - pts[2 * j + 1]) > 3),
+          s === 6 ? 7 : 2,
         );
       }
-      if (s >= 5) {
+      if (s >= 6) {
         for (let i = start; i < end; i++) {
           const j = i === end - 1 ? start : i + 1;
           const strip = (a, b, c) =>
             wall(pts[i * 2], pts[2 * i + 1], pts[j * 2], pts[2 * j + 1], a, b, c, false);
-          strip(t, t + 0.48, 0xd5d5cd);
+          strip(t, t + 0.32, 0xd5d5cd);
         }
       }
       start = end;
     }
-    for (const k of tris) v(pts[k * 2], pts[2 * k + 1], t, r, 1);
+    for (const k of tris) v(pts[k * 2], pts[2 * k + 1], t, r, 1, 0, 0, 6);
     if (pts.length === 8 && h < 10 && h > 4 && seed < 0.92) {
       let a = Array.from({ length: 4 }, (_, i) => pts.slice(i * 2, i * 2 + 2));
       const side = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
       if (side(a[0], a[1]) > side(a[1], a[2])) a.push(a.shift());
       if (side(a[0], a[1]) < 21) ridge(...a, t, t + Math.min(3.2, side(a[0], a[1]) * 0.28), r);
     }
-    if (s === 5) {
-      for (let j = 0; j < 4; j++) {
-        const a = 6593 + j * 8,
-          b = 7713 - j * 0.8;
-        ridge(
-          [a, b],
-          [a + 5, b - 0.5],
-          [a + 6, b + 8],
-          [a + 1, b + 8.5],
-          t + 0.05,
-          t + 1.6,
-          0xaac0c3,
-        );
+    if (s === 5) library(v, base, z);
+    // Keep service housings on broad roof triangles, clear of courtyards.
+    if (s >= 6) {
+      for (let i = 0; i < tris.length; i += 3) {
+        const [a, b, c] = tris.slice(i, i + 3).map((k) => [pts[2 * k], pts[2 * k + 1]]);
+        const perimeter = [a, b, c, a].slice(0, 3).reduce((sum, p, j) => {
+          const q = [b, c, a][j];
+          return sum + Math.hypot(q[0] - p[0], q[1] - p[1]);
+        }, 0);
+        const area2 = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]));
+        if (area2 < 4.5 * perimeter) continue;
+        const u = (a[0] + b[0] + c[0]) / 3,
+          w = (a[1] + b[1] + c[1]) / 3;
+        const corners = [
+          [u - 2.2, w - 1.3],
+          [u + 2.2, w - 1.3],
+          [u + 2.2, w + 1.3],
+          [u - 2.2, w + 1.3],
+        ];
+        for (let j = 0; j < 4; j++)
+          wall(...corners[j], ...corners[(j + 1) % 4], t, t + 1.25, 0x89908d, false);
+        const [p, q, m, n] = corners;
+        top([p, q, m, p, m, n], t + 1.25, 0xcacbc6);
+        for (const dx of [-1, 1]) turbine(u + dx, w, 0.72, t + 1.25);
       }
     }
     if (s === 2) {
@@ -215,60 +247,7 @@ function tile(blocks, z) {
   }
   return get();
 }
-const vs = `#version 300 es
-layout(location=0) in vec3 position;
-layout(location=1) in vec3 color;
-layout(location=2) in vec3 data;
-uniform vec3 center;
-uniform vec4 turn;
-uniform vec3 scal;
-uniform float pixels;
-out vec3 rgb;
-out vec2 uv;
-out float kind;
-out float fog;
-void main(){
- vec3 d=position-center;
- vec2 p=vec2(dot(d.xy,turn.xy*vec2(1.,-1.)),dot(d.xy,turn.yx));
- float depth=p.y*turn.w+d.z*turn.z;
- float denom=1.-scal.z*depth;
- gl_Position=vec4(p.x*scal.x,(d.z*turn.w-p.y*turn.z)*scal.y,-.32*scal.z*depth,denom);
- gl_PointSize=clamp(data.x*pixels/denom,1.,180.);
- rgb=color;uv=data.xy;kind=data.z;
- fog=clamp(-depth*scal.z*.32,0.,.20);
-}`;
-const fs = `#version 300 es
-precision highp float;
-in vec3 rgb;
-in vec2 uv;
-in float kind;
-in float fog;
-uniform sampler2D basemap;
-uniform sampler2D detail;
-uniform vec3 region;
-out vec4 outColor;
-void main(){
- vec3 c=rgb;
- if(kind<.5){
-   vec2 local=(uv-region.xy)/region.z;
-   vec3 base=texture(basemap,(uv-vec2(5600.,6760.))/2080.).rgb;
-   vec3 finer=texture(detail,local).rgb;
-   vec2 weight=smoothstep(vec2(0.),vec2(.035),min(local,1.-local));
-   c*=mix(base,finer,weight.x*weight.y);
-   c+=.018*(fract(sin(dot(gl_FragCoord.xy,vec2(12.98,78.233)))*43758.54)-.5);
- }else if(kind>2.5){
-    vec2 p=gl_PointCoord*2.-1.;
-    float fleck=fract(sin(dot(floor(gl_PointCoord*uv.y),vec2(57.34,81.79)))*764.31);
-    float l=dot(p,p);if(l>.85+.2*fleck)discard;
-    c*=clamp(.97-.31*p.x-.21*p.y-.27*l+fleck*.19,.48,1.31);
- }else if(kind>1.5){
-    vec2 win=abs(fract(uv)-.5);
-    float pane=(1.-smoothstep(.15,.21,win.x))*(1.-smoothstep(.21,.26,win.y));
-    c=mix(c,vec3(.21,.28,.32),pane*.8*(1.-smoothstep(.25,1.5,fwidth(uv.x))));
- }
- outColor=vec4(mix(c,vec3(.87,.9,.93),fog),1.);
-}`;
-function program(gl) {
+function program(gl, vs, fs) {
   const pg = gl.createProgram();
   function attach(type, src) {
     const s = gl.createShader(type);
@@ -282,7 +261,9 @@ function program(gl) {
   gl.linkProgram(pg);
   if (!gl.getProgramParameter(pg, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(pg));
   gl.useProgram(pg);
-  return (name) => gl.getUniformLocation(pg, name);
+  const uniform = (name) => gl.getUniformLocation(pg, name);
+  uniform.use = () => gl.useProgram(pg);
+  return uniform;
 }
 export function renderer(canvas, blocks, z, trees) {
   const gl = canvas.getContext("webgl2", {
@@ -291,7 +272,12 @@ export function renderer(canvas, blocks, z, trees) {
     preserveDrawingBuffer: true,
   });
   if (!gl) return null;
-  const loc = program(gl);
+  const shadowLoc = program(gl, sunVS, sunFS);
+  const skyLoc = program(gl, skyVS, skyFS);
+  const backdrop = program(gl, skyVS, backdropFS);
+  gl.uniform1i(backdrop("background"), 4);
+  gl.uniform1i(backdrop("depth"), 5);
+  const loc = program(gl, sceneVS, sceneFS);
   gl.clearColor(0.92, 0.93, 0.91, 1);
   gl.enable(gl.DEPTH_TEST);
   const buffers = new Map();
@@ -323,11 +309,44 @@ export function renderer(canvas, blocks, z, trees) {
     }
   const soil = upload(mesh.get());
   const foliage = geometry();
+  const trunks = geometry();
   for (const [x, y, r, k] of trees) {
-    const col = [0x638445, 0x809952, 0x78914d, 0x52754a, 0x93a95e][k];
-    foliage.vertex(x, y, z(x, y) + r * 1.12, col, 1, r * 2, r * 3, 3);
+    const col = [0x557638, 0x779143, 0x63803a, 0x386340, 0x879e4a][k];
+    const b = z(x, y);
+    const near = Math.hypot(x - 6660, y - 7760) < 360;
+    foliage.vertex(x, y, b + r * 1.43, col, 0.93, r * 1.94, r * 3, 3);
+    if (!near) continue;
+    for (let i = 0; i < 6; i++) {
+      const a = i * 1.0472 + x;
+      foliage.vertex(
+        x + 0.53 * r * Math.cos(a),
+        y + 0.53 * r * Math.sin(a),
+        b + r * (1.22 + 0.29 * Math.sin(5.3 * a)),
+        col,
+        0.95 + 0.11 * Math.cos(a),
+        r * 1.04,
+        r * 2,
+        3,
+      );
+    }
+    foliage.vertex(x, y, b + r * 2, col, 1.08, r * 1.24, r * 2, 3);
+    for (const [dx, dy] of [
+      [0.14, 0],
+      [0, 0.14],
+    ]) {
+      for (const [s, h] of [
+        [-1, -0.35],
+        [1, -0.35],
+        [0.6, 1.4],
+        [-1, -0.35],
+        [0.6, 1.4],
+        [-0.6, 1.4],
+      ])
+        trunks.vertex(x + s * dx, y + s * dy, b + h * r, 0x574b3a, 1);
+    }
   }
-  const leaves = upload(foliage.get());
+  const leaves = upload(foliage.get()),
+    wood = upload(trunks.get());
   const tileSet = new Map();
   for (const b of blocks) {
     const x = Math.floor(b[0] / 400) * 400 + 200,
@@ -346,10 +365,157 @@ export function renderer(canvas, blocks, z, trees) {
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.uniform1i(loc(index ? "detail" : "basemap"), index);
   }
+  // The light projection is fixed in world coordinates. Cache its depth
+  // between camera movements and timeline changes. No shadow pass in 2D.
+  const resolution = Math.min(2048, gl.getParameter(gl.MAX_TEXTURE_SIZE));
+  const depth = gl.createTexture(),
+    target = gl.createFramebuffer();
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D, depth);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, resolution, resolution);
+  for (const [p, v] of [
+    [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE],
+    [gl.TEXTURE_MIN_FILTER, gl.LINEAR],
+    [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+    [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
+    [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
+  ])
+    gl.texParameteri(gl.TEXTURE_2D, p, v);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
+  gl.drawBuffers([gl.NONE]);
+  gl.readBuffer(gl.NONE);
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
+    throw Error("No depth target");
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.uniform1i(loc("shade"), 2);
+  // A small, repeatable grain texture filters naturally at map scale.
+  const grain = new Uint8Array(256 * 256);
+  let seed = 2178;
+  for (let i = 0; i < grain.length; i++) grain[i] = (seed = (seed * 16807) % 2147483647) % 256;
+  gl.activeTexture(gl.TEXTURE3);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 256, 256, 0, gl.RED, gl.UNSIGNED_BYTE, grain);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.uniform1i(loc("noiseMap"), 3);
+  skyLoc.use();
+  gl.uniform1i(skyLoc("noiseMap"), 3);
+  loc.use();
+  let shadowKey;
+  function paintTile(id, t) {
+    if (!buffers.has(id)) buffers.set(id, upload(tile(t.items, z)));
+    paint(buffers.get(id));
+  }
+  function shadow(c, light) {
+    const size = c.square ? 140 : c.span < 210 ? 440 : c.span < 690 ? 1060 : 2150;
+    const snap = size / 8;
+    const position = [Math.round(c.x / snap) * snap, Math.round(c.y / snap) * snap, size];
+    const key = [...position, ...light].join(",");
+    if (key !== shadowKey && light[2] !== 2) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+      gl.viewport(0, 0, resolution, resolution);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      shadowLoc.use();
+      gl.uniform3fv(shadowLoc("shadowArea"), position);
+      gl.uniform2f(shadowLoc("sun"), light[0], light[1]);
+      gl.uniform1f(shadowLoc("pixels"), resolution / size);
+      for (const [id, t] of tileSet)
+        if (Math.max(Math.abs(t.x - position[0]), Math.abs(t.y - position[1])) < size * 0.5 + 340)
+          paintTile(id, t);
+      paint(wood);
+      paint(leaves, gl.POINTS);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      shadowKey = key;
+    }
+    return position;
+  }
+  // Allocate the plaza buffer only on entry, and release it on exit.
+  let buffer, lastFrame;
+  const crowd = gl.createBuffer(),
+    figures = geometry();
+  function plazaBuffer(enabled) {
+    const w = canvas.width,
+      h = canvas.height;
+    if (buffer && (!enabled || w !== buffer.w || h !== buffer.h)) {
+      gl.deleteTexture(buffer.color);
+      gl.deleteTexture(buffer.depth);
+      gl.deleteFramebuffer(buffer.fb);
+      buffer = null;
+    }
+    if (!enabled) return;
+    if (!buffer) {
+      const fb = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      function add(index, format, attachment) {
+        const tex = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE0 + index);
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, format, w, h);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, attachment, gl.TEXTURE_2D, tex, 0);
+        return tex;
+      }
+      buffer = {
+        w,
+        h,
+        fb,
+        color: add(4, gl.RGBA8, gl.COLOR_ATTACHMENT0),
+        depth: add(5, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT),
+      };
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, buffer.fb);
+    lastFrame = null;
+  }
+  let sunlight;
+  function walkers(people, routes, time) {
+    if (!buffer) return;
+    const list = onSquare(people, routes, time);
+    const key = list.length
+      ? list.map((p) => [p.id, p.x, p.y, p.angle, p.d].join("/")).join(",")
+      : "";
+    if (key === lastFrame) return;
+    lastFrame = key;
+    backdrop.use();
+    gl.depthFunc(gl.ALWAYS);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.depthFunc(gl.LESS);
+    loc.use();
+    if (!list.length) return;
+    figures.clear();
+    for (const person of list) student(figures.vertex, person, z, sunlight);
+    const array = figures.get();
+    gl.bindBuffer(gl.ARRAY_BUFFER, crowd);
+    gl.bufferData(gl.ARRAY_BUFFER, array, gl.STREAM_DRAW);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    paint({ buf: crowd, n: array.length / 9 });
+    gl.disable(gl.BLEND);
+  }
   let region = [-20000, -20000, 1];
   function draw(c, cam, w, h) {
+    const light =
+      c.light === "warm"
+        ? [-1.83, 0.92, 1]
+        : c.light === "cloud"
+          ? [-0.64, 0.86, 2]
+          : [-0.64, 0.86, 0];
+    sunlight = light;
+    const patch = c.tilt ? shadow(c, light) : [0, 0, 1];
+    plazaBuffer(c.square);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if (c.square) {
+      skyLoc.use();
+      gl.uniform3fv(skyLoc("light"), light);
+      gl.uniform4f(skyLoc("angle"), c.angle, c.tilt, c.span * cam.k, h / w);
+      gl.disable(gl.DEPTH_TEST);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.enable(gl.DEPTH_TEST);
+    }
+    loc.use();
+    gl.uniform3fv(loc("shadowArea"), patch);
+    gl.uniform3fv(loc("light"), light);
     gl.uniform1f(loc("pixels"), canvas.width / c.span);
     gl.uniform3f(loc("center"), c.x, c.y, cam.z0);
     gl.uniform4f(loc("turn"), cam.co, cam.si, cam.ct, cam.st);
@@ -361,17 +527,21 @@ export function renderer(canvas, blocks, z, trees) {
       const [u, v] = cam.project(t.x, t.y),
         margin = cam.scale * 650;
       if (
-        u < -margin ||
-        v < -margin ||
-        u > w + margin ||
-        v > h + margin ||
-        Math.hypot(t.x - c.x, t.y - c.y) > c.span * (1.9 + h / w)
+        !c.square &&
+        Number.isFinite(u) &&
+        (u < -margin ||
+          v < -margin ||
+          u > w + margin ||
+          v > h + margin ||
+          Math.hypot(t.x - c.x, t.y - c.y) > c.span * (1.9 + h / w))
       )
         continue;
-      if (!buffers.has(id)) buffers.set(id, upload(tile(t.items, z)));
-      paint(buffers.get(id));
+      if (c.square && Math.hypot(t.x - c.x, t.y - c.y) > 620) continue;
+      paintTile(id, t);
     }
+    paint(wood);
     paint(leaves, gl.POINTS);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
-  return { draw, texture, setPatch: (p) => (region = p) };
+  return { draw, walkers, texture, setPatch: (p) => (region = p) };
 }

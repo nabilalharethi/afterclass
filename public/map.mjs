@@ -13,7 +13,8 @@ export function setupMap(data, routes, select) {
   let gl;
   try {
     gl = renderer(canvas, blocks, z, ground.trees);
-  } catch {
+  } catch (error) {
+    console.warn("3D campus unavailable", error);
     const fallbackCanvas = canvas.cloneNode();
     canvas.replaceWith(fallbackCanvas);
     canvas = fallbackCanvas;
@@ -22,6 +23,9 @@ export function setupMap(data, routes, select) {
   if (!gl) {
     for (const id of ["flat", "left", "right", "north"]) $(id).disabled = true;
     $("flat").textContent = "2D";
+    for (const n of ["square", "eye"])
+      $("view").querySelector('[value="' + n + '"]').disabled = true;
+    $("light").hidden = true;
   }
   const base = document.createElement("canvas"),
     local = document.createElement("canvas");
@@ -42,10 +46,12 @@ export function setupMap(data, routes, select) {
   const presets = () => ({
     campus: [6650, 7788, 535, 0.89, -0.24],
     all: [6650, 7795, 1000, 0.65, 0.1],
+    square: [6617, 7727, 61, 1.518, -0.3],
+    eye: [6617, 7727, 61, 1.7, -0.3],
     ...Object.fromEntries(
       Object.entries(data.labels).map(([name, [x, y]]) => [
         name,
-        [x, y, 260, 1.02, -0.64],
+        [x, y, name === "UB" ? 128 : 225, 1.02, -0.64],
       ]),
     ),
   });
@@ -62,15 +68,24 @@ export function setupMap(data, routes, select) {
     schedule(true);
   }
   function go(name) {
+    if (!gl && ["square", "eye"].includes(name)) name = "UB";
     const [x, y, width, tilt, angle] = presets()[name];
+    c.square = name === "square" || name === "eye";
     c.x = x;
     c.y = y;
-    c.span =
-      width *
-      Math.max(name === "campus" ? 0.83 : 0.72, Math.min(1.7, (w / h) * 0.74));
+    c.span = width * Math.max(name === "campus" ? 0.83 : 0.72, Math.min(1.7, (w / h) * 0.74));
+    if (c.square) c.span = width * Math.min(1, Math.max(0.5, w / h));
     c.angle = gl ? angle : 0;
     c.tilt = gl ? tilt : 0;
     $("view").value = name;
+    $("flat").textContent = c.tilt ? "2D" : gl ? "3D" : "2D";
+    $("labels").setAttribute(
+      "aria-label",
+      c.square
+        ? "Library square, illustrative 3D view. Drag or use arrows to orbit. Plus and minus zoom. Student routes shows the final approach to the library."
+        : "Linnaeus University campus in Växjö. Arrow keys move the map, plus and minus zoom, Q and E rotate. Select a building label to inspect arrivals.",
+    );
+    $("view").dispatchEvent(new Event("locationchange"));
     schedule(true);
   }
   function annotate() {
@@ -78,6 +93,7 @@ export function setupMap(data, routes, select) {
     ctx.clearRect(0, 0, w, h);
     const layer = $("layer").value,
       info = snapshot(plan, time);
+    if (c.square) gl.walkers(layer === "routes" ? plan.people : [], routes, time);
     targets = [];
     const destColor = (d) =>
       !plan.totals[d].capacity
@@ -93,28 +109,19 @@ export function setupMap(data, routes, select) {
       ctx.strokeStyle = color;
       ctx.stroke();
     };
-    if (layer === "routes") {
+    if (layer === "routes" && !c.square) {
       const paths = new Map();
       for (const a of plan.people)
         if (!focus || a.target === focus || a.o === focus) {
           const key = a.o + a.target;
           paths.set(key, (paths.get(key) || 0) + 1);
         }
-      for (const [id, n] of paths)
-        line(routes[id], "#ffffffdc", 5 + Math.min(4, n * 0.11));
-      for (const [id, n] of paths)
-        line(routes[id], "#215aafa8", 2 + Math.min(4, n * 0.11));
+      for (const [id, n] of paths) line(routes[id], "#ffffffdc", 5 + Math.min(4, n * 0.11));
+      for (const [id, n] of paths) line(routes[id], "#215aafa8", 2 + Math.min(4, n * 0.11));
       for (const a of plan.people) {
-        if (
-          time < a.depart ||
-          time >= a.arrival ||
-          (focus && a.target !== focus && a.o !== focus)
-        )
+        if (time < a.depart || time >= a.arrival || (focus && a.target !== focus && a.o !== focus))
           continue;
-        const [u, v] = position(
-          routes[a.o + a.target],
-          (time - a.depart) / (a.arrival - a.depart),
-        );
+        const [u, v] = position(routes[a.o + a.target], (time - a.depart) / (a.arrival - a.depart));
         const [x, y] = cam.project(u, v);
         const j = ((a.id * 73) % 9) - 4;
         ctx.beginPath();
@@ -128,14 +135,16 @@ export function setupMap(data, routes, select) {
     }
     const used = [];
     function mark(name, isTarget) {
+      if (c.square && (name !== "UB" || layer === "plain")) return;
       const [a, b] = data.labels[name],
         high = gl && c.tilt;
-      const [anchor, y] = cam.project(a, b, z(a, b) + (high ? 13 : 0));
+      const [anchor, y] = c.square
+        ? cam.project(6617, 7727, z(a, b) + 14.9)
+        : cam.project(a, b, z(a, b) + (high ? 13 : 0));
       let x = anchor;
       let title = name === "UB" && w >= 600 ? "Library" : name;
       let bg = null;
-      const active =
-        starts.includes(name) && plan.people.some((p) => p.o === name);
+      const active = starts.includes(name) && plan.people.some((p) => p.o === name);
       if (layer !== "plain") {
         if (isTarget) {
           const r = plan.totals[name];
@@ -145,9 +154,7 @@ export function setupMap(data, routes, select) {
           if (
             r.capacity &&
             layer === "routes" &&
-            plan.people.some(
-              (p) => p.target === name && p.arrival <= time && !p.seated,
-            )
+            plan.people.some((p) => p.target === name && p.arrival <= time && !p.seated)
           )
             bg = "#a53f18";
         } else if (active) bg = "#28343c";
@@ -155,12 +162,10 @@ export function setupMap(data, routes, select) {
       ctx.font = (bg ? "bold " : "") + (w < 600 ? "12" : "13") + "px Arial";
       const width = ctx.measureText(title).width + (bg ? 16 : 6);
       let py = y - (bg ? 22 : 0);
-      if (x < width / 2 + 1 || x > w - width / 2 - 1 || py < 15 || py > h - 20)
-        return;
+      if (x < width / 2 + 1 || x > w - width / 2 - 1 || py < 15 || py > h - 20) return;
       const overlaps = () =>
         used.some(
-          ([u, v, size]) =>
-            Math.abs(x - u) < (size + width) / 2 + 4 && Math.abs(py - v) < 27,
+          ([u, v, size]) => Math.abs(x - u) < (size + width) / 2 + 4 && Math.abs(py - v) < 27,
         );
       if (bg && overlaps()) {
         for (const [dx, dy] of [
@@ -212,8 +217,7 @@ export function setupMap(data, routes, select) {
         ctx.fillStyle = "#272e2c";
       }
       ctx.fillText(title, x, py);
-      if (stops.includes(name) || starts.includes(name))
-        targets.push({ x, y: py, name, w: width });
+      if (stops.includes(name) || starts.includes(name)) targets.push({ x, y: py, name, w: width });
     }
     for (const d of stops) mark(d, true);
     for (const d of starts) mark(d, false);
@@ -223,16 +227,29 @@ export function setupMap(data, routes, select) {
       [10, 20, 50, 100, 200, 500, 1000, 2000]
         .filter((n) => n * cam.scale <= Math.min(w * 0.22, 115))
         .pop() || 10;
+    $("scale").hidden = c.square;
     $("scale").textContent = len >= 1000 ? len / 1000 + " km" : len + " m";
     $("scale").style.width = len * cam.scale + "px";
     $("north").firstElementChild.style.transform = "rotate(" + c.angle + "rad)";
     $("flat").textContent = c.tilt ? "2D" : gl ? "3D" : "2D";
   }
+  let flatSurface;
   function paint() {
     if (!w || !state) return;
     cam = camera(w, h, c, z, !gl);
-    if (gl) gl.draw(c, cam, w, h);
-    else {
+    if (gl) {
+      if (flatSurface !== !c.tilt) {
+        flatSurface = !c.tilt;
+        lastPatch = null;
+        surface(base, 5600, 6760, 2080, 2048);
+        gl.texture(0, base);
+        gl.texture(1, base);
+        gl.setPatch([-20000, -20000, 1]);
+      }
+      c.light = $("light").value;
+      $("light").disabled = flatSurface;
+      gl.draw(c, cam, w, h);
+    } else {
       fallback.setTransform(
         dpr * cam.scale,
         0,
@@ -249,19 +266,16 @@ export function setupMap(data, routes, select) {
     annotate();
   }
   function surface(t, x, y, size, res) {
-    ground(t, x, y, size, res);
+    ground(t, x, y, size, res, !gl || !c.tilt);
   }
   function detail() {
     if (c.span >= 4600 || !state) return;
-    const size = Math.round(c.span * Math.max(1.7, (h / w) * 2.15));
+    const size = c.square ? 112 : Math.round(c.span * Math.max(1.7, (h / w) * 2.15));
     if (size > 8400) return;
     if (
       lastPatch &&
       Math.abs(lastPatch[2] - size) < size * 0.16 &&
-      Math.hypot(
-        lastPatch[0] + lastPatch[2] / 2 - c.x,
-        lastPatch[1] + lastPatch[2] / 2 - c.y,
-      ) <
+      Math.hypot(lastPatch[0] + lastPatch[2] / 2 - c.x, lastPatch[1] + lastPatch[2] / 2 - c.y) <
         0.13 * size
     )
       return;
@@ -293,9 +307,7 @@ export function setupMap(data, routes, select) {
     else schedule(true);
   }
   function click(x, y) {
-    const item = targets.find(
-      (a) => Math.abs(a.x - x) < a.w / 2 + 6 && Math.abs(a.y - y) < 20,
-    );
+    const item = targets.find((a) => Math.abs(a.x - x) < a.w / 2 + 6 && Math.abs(a.y - y) < 20);
     if (item) select(item.name);
     else if (focus) {
       focus = null;
@@ -304,14 +316,26 @@ export function setupMap(data, routes, select) {
   }
   function zoom(f, x = w / 2, y = h / 2) {
     if (!cam) return;
+    if (c.square) {
+      c.span = clamp(c.span * f, 20, 76);
+      schedule();
+      return;
+    }
     const before = cam.ground(x, y);
-    c.span = clamp(c.span * f, 145, 1460);
+    c.span = clamp(c.span * f, 65, 1460);
     const after = camera(w, h, c, z, !gl).ground(x, y);
     c.x = clamp(c.x + before[0] - after[0], 6180, 7140);
     c.y = clamp(c.y + before[1] - after[1], 7320, 8250);
     schedule();
   }
+  function orbit(dx, dy) {
+    c.angle += dx;
+    if (c.square) c.angle = clamp(c.angle, -0.76, 0.66);
+    c.tilt = clamp(c.tilt + dy, c.square ? 0.58 : 0, c.square ? 1.7 : 1.16);
+    schedule();
+  }
   function pan(dx, dy) {
+    if (c.square) return orbit(dx * 0.006, dy * 0.005);
     const [x, y] = cam.ground(w / 2 - dx, h / 2 - dy);
     c.x = clamp(x, 6180, 7140);
     c.y = clamp(y, 7320, 8250);
@@ -348,13 +372,10 @@ export function setupMap(data, routes, select) {
       zoom(old / Math.max(1, span()));
       return;
     }
-    if (Math.hypot(prev.x - prev.startX, prev.y - prev.startY) > 4)
-      moved = true;
+    if (Math.hypot(prev.x - prev.startX, prev.y - prev.startY) > 4) moved = true;
     if (!moved) return;
     if (prev.rotate && gl) {
-      c.angle += dx * 0.009;
-      c.tilt = clamp(c.tilt + dy * 0.006, 0, 1.12);
-      schedule();
+      orbit(dx * 0.009, dy * 0.006);
     } else pan(dx, dy);
   };
   labels.onpointerup = (e) => {
@@ -391,6 +412,7 @@ export function setupMap(data, routes, select) {
   $("zoomIn").onclick = () => zoom(0.65);
   $("zoomOut").onclick = () => zoom(1.54);
   $("flat").onclick = () => {
+    if (c.square) go("UB");
     if (c.tilt) {
       c.tilt = 0;
       c.angle = 0;
@@ -405,21 +427,17 @@ export function setupMap(data, routes, select) {
     ["right", 1],
   ])
     $(id).onclick = () => {
-      c.angle += d * 0.35;
-      schedule();
+      orbit(d * 0.35, 0);
     };
   $("north").onclick = () => {
     c.angle = 0;
     schedule();
   };
+  $("light").onchange = () => schedule(true);
   $("view").onchange = () => go($("view").value);
 
   $("layer").onchange = annotateIfReady;
-  surface(base, 5600, 6760, 2080, 2048);
-  if (gl) {
-    gl.texture(0, base);
-    gl.texture(1, base);
-  }
+  if (!gl) surface(base, 5600, 6760, 2080, 2048);
   resize();
   new ResizeObserver(resize).observe($("stage"));
   function image() {
@@ -444,6 +462,7 @@ export function setupMap(data, routes, select) {
       focus = k;
       annotateIfReady();
     },
+    isSquare: () => !!c.square,
     has3D: !!gl,
   };
 }

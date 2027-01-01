@@ -10,10 +10,19 @@ const types = {
   "map.css": "text/css",
   "campus.bin": "application/octet-stream",
   ...Object.fromEntries(
-    ["app", "map", "model", "simulation", "streets", "forecast", "interior", "outlook"].map((n) => [
-      n + ".mjs",
-      "text/javascript",
-    ]),
+    [
+      "app",
+      "map",
+      "model",
+      "architecture",
+      "lighting",
+      "walkers",
+      "simulation",
+      "streets",
+      "forecast",
+      "interior",
+      "outlook",
+    ].map((n) => [n + ".mjs", "text/javascript"]),
   ),
 };
 const asset = (n) => readFile(new URL("./public/" + n, import.meta.url));

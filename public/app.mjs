@@ -1,6 +1,7 @@
 import { forecaster, inputs, forecastAt, step } from "./forecast.mjs";
 import { createInterior, layouts } from "./interior.mjs";
 import { createChart, stamp } from "./outlook.mjs";
+import { arrivalStart } from "./walkers.mjs";
 import { setupMap } from "./map.mjs";
 import {
   starts,
@@ -14,7 +15,8 @@ import {
   valid,
 } from "./simulation.mjs";
 const $ = (id) => document.getElementById(id);
-let settings,
+let busiest,
+  settings,
   run,
   map,
   routes,
@@ -55,6 +57,7 @@ function chooseBuilding(building, level = "all") {
 }
 function switchView(next, building = currentBuilding(), level = $("level").value) {
   mode = next;
+  if (map) squareTools();
   $("viewer").dataset.mode = next;
   for (const el of document.querySelectorAll("#modes button"))
     el.setAttribute("aria-pressed", el.dataset.mode === next);
@@ -180,7 +183,14 @@ function viewImage() {
 }
 function caption() {
   if (mode === "campus")
-    return $("layer").selectedOptions[0].textContent + " · © OpenStreetMap contributors";
+    return [
+      $("view").selectedOptions[0].textContent,
+      $("layer").selectedOptions[0].textContent,
+      $("light").disabled || !map.has3D
+        ? "2D"
+        : $("light").selectedOptions[0].textContent + " (illustrative)",
+      "© OpenStreetMap contributors",
+    ].join(" · ");
   if (mode === "inside")
     return (
       names[currentBuilding()] +
@@ -198,6 +208,9 @@ const sources = `<h3>AfterClass · Växjö campus</h3>
 <p>Independent research prototype by Nabil Al-Harethi. No university affiliation is implied. Occupancy, departures and choices are simulated. No live bookings, class schedules or student records are used.</p>
 <h3>Try the experiment</h3><p>Play the timeline from noon. Each dot is a simulated student. Select a building label to inspect the group or highlight its paths. The map shows seats taken so far out of starting vacancies. Final demand shows everyone sent there. Orange means someone misses a seat.</p>
 <p>Drag to pan, Shift-drag to rotate and tilt, scroll or pinch to zoom. With the map focused, use arrow keys, Q/E and +/−. Use Study areas for a keyboard alternative to the labels.</p>
+<h3>Library square</h3>
+<p>Choose Watch library arrivals for a 1× replay starting three seconds before the most students are on the final approach. Eye level lowers the camera to standing height. Drag or use the arrow keys to orbit. The figures show only students headed for the library and the totals cover all buildings. Select Campus model to hide them. The animation uses the same route distances, departure times and arrivals as the map.</p>
+<p>The library façade takes visual cues from <a href="https://commons.wikimedia.org/wiki/File:LNU_University_Library.JPG">an entrance photograph</a> and <a href="https://commons.wikimedia.org/wiki/File:LNU_Library_-_winter.jpg">a corner view</a>. Architectural details, furniture, student appearances and lighting are illustrative. Lighting is independent of the replay clock and actual weather.</p>
 <h3>What changes?</h3>
 <p>Most free seats sends everyone to the largest open pool. Nearest building uses each person's shortest walk. Coordinated matches students to slots to minimize total walking distance. If there are too few seats the extra students walk to their nearest open area. A suggestion never reserves a seat.</p>
 <p>Everyone who ignores the suggestion goes to the nearest open building. Seats go to the first arrivals. No one leaves or tries again. Walking speeds vary between 60 and 90 m/min, with departures in the first 45 seconds. The same seeded group is used in each comparison.</p>
@@ -288,6 +301,24 @@ function pause() {
   raf = 0;
   $("play").textContent = run && t >= run.duration ? "Replay" : "Play";
 }
+function squareTools() {
+  const square = map.isSquare();
+  $("tour").hidden = mode !== "campus" || !map.has3D || (!square && busiest == null);
+  $("height").hidden = $("leaveSquare").hidden = $("enterLibrary").hidden = !square;
+  $("height").textContent = $("view").value === "eye" ? "Elevated" : "Eye level";
+  $("watch").hidden = busiest == null;
+  $("watch").textContent = square ? "Watch arrivals" : "Watch library arrivals";
+}
+function watchArrivals() {
+  if (busiest == null) return;
+  pause();
+  $("layer").value = "routes";
+  $("speed").value = "1";
+  map.highlight(null);
+  if (!map.isSquare()) map.go("square");
+  at(busiest);
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) play();
+}
 function at(seconds) {
   t = Math.min(run.duration, Math.max(0, seconds));
   if (mode === "campus") map.setTime(t);
@@ -315,6 +346,13 @@ function at(seconds) {
       : layer === "load"
         ? "Students sent / starting seats"
         : (r.waiting ? r.waiting + " waiting to leave · " : "") + "Seats taken / starting seats";
+  if (map.isSquare())
+    $("tip").textContent =
+      layer === "routes"
+        ? "Campus totals · Drag to orbit the library"
+        : layer === "load"
+          ? "Final demand / starting seats"
+          : "Illustrative model · Drag to orbit";
   if (!raf) pause();
 }
 function play() {
@@ -340,6 +378,8 @@ function change(q, redraw = true, seconds = t) {
   run = compare(routes, q);
   if (redraw) drawForm($("settings"), q, (v) => change(v, false));
   const r = plan();
+  busiest = map.has3D ? arrivalStart(r, routes) : null;
+  squareTools();
   $("summary").innerHTML =
     "<h2>Seated on the first try</h2>" +
     Object.entries(run.plans)
@@ -393,7 +433,10 @@ function rank() {
         true,
         0,
       );
-      if (mode === "campus") map.go("campus");
+      if (mode === "campus") {
+        map.go("campus");
+        at(0);
+      }
       $("viewer").scrollIntoView({ block: "nearest" });
       if (!matchMedia("(prefers-reduced-motion: reduce)").matches) play();
     };
@@ -446,6 +489,7 @@ function proposal(q) {
         $("layer").value = "routes";
         change(readForm(f), true, 75);
         map.go("campus");
+        at(75);
       },
     ],
   ]);
@@ -524,13 +568,15 @@ function download(name, content, type) {
 function save() {
   const url = new URL(location.pathname, location.origin);
   url.hash =
-    (mode === "campus" ? "v1/" : "v2/") +
+    (mode === "campus" ? "v3/" : "v2/") +
     [
       ...Object.keys(defaults).map((k) => settings[k]),
       $("view").value,
       $("layer").value,
       Math.floor(t),
-      ...(mode === "campus" ? [] : [mode, currentBuilding(), $("level").value]),
+      ...(mode === "campus"
+        ? [$("light").value, $("speed").value]
+        : [mode, currentBuilding(), $("level").value]),
     ]
       .map(encodeURIComponent)
       .join("/");
@@ -594,7 +640,7 @@ function save() {
   };
   dialog(
     "Export",
-    '<p>Share the settings, time and location preset. The written request and manual camera adjustments stay private.</p><input id="url" aria-label="Share link" readonly><button id="copy" class="link">Copy link</button>',
+    '<p>Share the settings, time and location preset. Campus links include the lighting and replay speed. The written request and manual camera adjustments stay private.</p><input id="url" aria-label="Share link" readonly><button id="copy" class="link">Copy link</button>',
     [
       ["Plans (CSV)", csv],
       ["Forecast data", outlookCSV],
@@ -617,8 +663,9 @@ function reset() {
   $("prompt").value = examples[(example = 0)];
   $("layer").value = "routes";
   $("speed").value = "15";
-  change(defaults, true, 85);
+  $("light").value = "day";
   map.go("campus");
+  change(defaults, true, 85);
 }
 let restoring = false;
 function restore() {
@@ -636,6 +683,10 @@ function restore() {
     const exists = (id, v) => [...$(id).options].some((o) => o.value === v);
     if (
       ((version === "v1" && !extra.length) ||
+        (version === "v3" &&
+          extra.length === 2 &&
+          exists("light", extra[0]) &&
+          exists("speed", extra[1])) ||
         (version === "v2" &&
           extra.length === 3 &&
           ["inside", "forecast"].includes(extra[0]) &&
@@ -647,12 +698,15 @@ function restore() {
       /^\d{1,4}$/.test(time)
     ) {
       $("layer").value = layer;
+      $("light").value = version === "v3" ? extra[0] : "day";
+      $("speed").value = version === "v3" ? extra[1] : "15";
       switchView("campus", "UB", "all");
       restoring = true;
       change(q, true, +time);
       restoring = false;
       map.go(view);
-      if (extra.length) switchView(...extra);
+      if (version === "v2") switchView(...extra);
+      else at(+time);
       return;
     }
   } catch {}
@@ -668,6 +722,7 @@ async function start() {
     "reset",
     "time",
     "view",
+    "light",
     "layer",
     "zoomIn",
     "zoomOut",
@@ -689,6 +744,22 @@ async function start() {
     at(+$("time").value);
   };
   $("play").onclick = play;
+  $("watch").onclick = watchArrivals;
+  $("leaveSquare").onclick = () => {
+    map.go("campus");
+    at(t);
+  };
+  $("height").onclick = () => {
+    map.go($("view").value === "eye" ? "square" : "eye");
+    at(t);
+  };
+  $("enterLibrary").onclick = () => {
+    pause();
+    showInside("UB");
+  };
+  $("view").addEventListener("change", () => at(t));
+  $("view").addEventListener("locationchange", squareTools);
+  $("flat").addEventListener("click", () => at(t));
   $("show").onclick = () => inspect();
   $("rank").onclick = rank;
   $("reset").onclick = reset;

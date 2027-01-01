@@ -18,6 +18,14 @@ The shared strategy picks the largest open pool once. The nearest strategy minim
 
 The map counts current arrivals in Student routes mode. Final demand shows all students sent to each building compared with its original vacancies. The sidebar always compares final outcomes. Simulation results are conditional on this one cohort. A single run does not estimate a population effect.
 
+## Library square
+
+The six-point library footprint anchors the model. The south edge runs from (6591, 7731) to (6639, 7725) in the local map coordinates. [An entrance photograph](https://commons.wikimedia.org/wiki/File:LNU_University_Library.JPG) and [a winter view of the corner](https://commons.wikimedia.org/wiki/File:LNU_Library_-_winter.jpg) informed the dark façade, glazing, white roof fins and canopy. The project includes no photographic textures. Heights, spacing, roof details, furniture, landscape and colours are artistic estimates. Daylight, low sun and overcast are illustrative light settings. They do not measure actual sun position or weather.
+
+The outdoor approach shows simulated library-bound walkers within x = 6583–6658 and y = 7729–7756. The camera may show only part of this area. For legibility the walking figures have lateral offsets up to 0.825 m, tapering to zero at the meeting point. Their positions along the route, stride phase and removal on arrival all use the same timeline as the map. The figures have no link to real individuals. This is a visualization of independent trips with no collision or queue model.
+
+The **Watch library arrivals** shortcut scans the selected replay at one-second intervals and starts three seconds before the first maximum number on the approach. It is hidden for scenarios with no library arrivals. This retrospective selection does not feed the forecast. Reduced-motion mode opens the replay paused. Campus links include the view, layer, time, lighting and speed. Older v1 and v2 links remain readable.
+
 ## Interiors and forecasts
 
 The [Växjö library study-zone diagram](https://www.lnu.se/globalassets/dokument---gemensamma/bibliotek/pa-biblioteket/aktivitetszoner-ubvaxjo.pdf) supplies seven zone names and their study types. Lugnet is silent. Balkongen, Paradiset, Magasinet and Underlandet are quiet. Torget and Entrén are social areas. The cutaways, desk counts and furniture are illustrative. All room names and layouts in B and G are hypothetical. The diagram is unsuitable for navigation.

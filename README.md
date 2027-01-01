@@ -2,7 +2,7 @@
 
 **Can a good recommendation create its own crowd?**
 
-[Open the 3D campus](https://www.nabil.se/research/afterclass/index.html) · [Follow Student #31](https://www.nabil.se/research/afterclass/index.html#v4/96/mixed/typical/none/100/coordinated/campus/routes/39/31/walk/5/day) · [Library square at eye level](https://www.nabil.se/research/afterclass/index.html#v3/96/mixed/typical/none/100/coordinated/eye/routes/40/warm/1) · [Inside the library](https://www.nabil.se/research/afterclass/index.html#v2/96/mixed/typical/none/100/coordinated/campus/routes/85/inside/UB/all) · [Seat forecast](https://www.nabil.se/research/afterclass/index.html#v2/96/mixed/typical/none/100/coordinated/campus/routes/135/forecast/UB/all) · [Read the case study](https://www.nabil.se/projects/afterclass) · [Data and method](DATA.md)
+[Open the 3D campus](https://www.nabil.se/research/afterclass/index.html) · [Follow Student #31](https://www.nabil.se/research/afterclass/index.html#v4/96/mixed/typical/none/100/coordinated/campus/routes/39/31/walk/5/day) · [Walk through Lugnet](https://www.nabil.se/research/afterclass/index.html#v5/96/mixed/typical/none/100/coordinated/campus/routes/228/UB/0/warm/0) · [Library square at eye level](https://www.nabil.se/research/afterclass/index.html#v3/96/mixed/typical/none/100/coordinated/eye/routes/40/warm/1) · [Inside the library](https://www.nabil.se/research/afterclass/index.html#v2/96/mixed/typical/none/100/coordinated/campus/routes/85/inside/UB/all) · [Seat forecast](https://www.nabil.se/research/afterclass/index.html#v2/96/mixed/typical/none/100/coordinated/campus/routes/135/forecast/UB/all) · [Read the case study](https://www.nabil.se/projects/afterclass) · [Data and method](DATA.md)
 
 ![A 3D view of the Växjö campus with routes from lectures to three study areas](preview.webp)
 
@@ -25,6 +25,16 @@ AfterClass replays this decision at Linnaeus University's Växjö campus. Paths 
 Both library walks end at 12:03:47. Sending all 96 people to the library fills its 35 vacancies before #31 gets there. Coordinating the group sends 35 people there. Student #31 gets a seat, leaving 12 vacancies. Choose another student or change the experiment to see when the result changes.
 
 The gold ring identifies one illustrative desk. The strip shows the whole building just before arrival. The cutaway shows a study area at the current clock time. The outdoor walk ends at a mapped meeting point. The transition indoors adds no extra walking or search time.
+
+## Walk inside
+
+[Enter Lugnet in low sun](https://www.nabil.se/research/afterclass/index.html#v5/96/mixed/typical/none/100/coordinated/campus/routes/228/UB/0/warm/0). At 12:03:48, four of its twelve desks are free. Drag to look around. Use **WASD** or the arrow keys to walk, or hold the buttons on screen. **Entrance** resets the camera. **Find free desk** moves you beside an available chair without reserving it. Use the room menu to explore all 15 areas across the library and Buildings B and G.
+
+![Lugnet in low sun, with oak desks, a window wall and a small plan showing the camera and chairs](reading-room.webp)
+
+[Find Student #31](https://www.nabil.se/research/afterclass/index.html#v5/96/mixed/typical/none/100/coordinated/campus/routes/228/UB/0/warm/31) at the gold chair. Rewind to 12:03:47, just before the simulated arrival, and advance one second. The chair changes from free to occupied. **Floor plan** takes you to the matching level. The room and the plan use the same seat assignments.
+
+The three lighting settings are independent of the simulation clock. The architecture and people are illustrative. Each room is a separate scene. The rooms work with WebGL 2 or a software renderer.
 
 ## See the library up close
 
@@ -98,6 +108,7 @@ Try “Send 120 students from K and close building G.” **Review changes** send
 - [Forecast](public/forecast.mjs) estimates arrivals and [the chart](public/outlook.mjs) compares them with the replay. [Interiors](public/interior.mjs) assigns the same counts to desks for display.
 - [Campus rendering](public/map.mjs) draws the routes and labels. [WebGL geometry](public/model.mjs) and [ground layers](public/streets.mjs) adapt the map renderer from [Walkspan](https://github.com/nabilalharethi/portfolio/tree/03ba4f2dcfeed2efdddcf50ecd6e6066a56eb5d9/public/research/walkspan).
 - [Library geometry](public/architecture.mjs), [lighting](public/lighting.mjs) and [walkers](public/walkers.mjs) render the square from the same outdoor replay. [Model sources and limits](DATA.md#library-square).
+- [Room layout and movement](public/rooms.mjs) use the same occupancy order as the floor plan. [Room controls](public/roomview.mjs) draw the [3D scene](public/roomscene.mjs) with [procedural materials](public/materials.mjs) in either [renderer](public/raster.mjs). [Room tests](tests/rooms.test.mjs) check every desk.
 - [Local server](server.mjs) serves the app and [simulation and forecast APIs](DATA.md#local-api) on loopback. [AI service](ai.ts) validates proposals.
 - [Tests](tests/simulation.test.mjs) check route distances, assignment optimality on small cases, capacity, replay consistency and the model boundary.
 

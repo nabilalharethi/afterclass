@@ -15,6 +15,11 @@ const types = {
     [
       "app",
       "journey",
+      "rooms",
+      "roomview",
+      "roomscene",
+      "materials",
+      "raster",
       "tracking",
       "perspective",
       "map",

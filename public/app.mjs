@@ -1,3 +1,5 @@
+import { createRoomView } from "./roomview.mjs";
+import { roomNames } from "./rooms.mjs";
 import { journeys, progress, equivalentTime, explanation } from "./journey.mjs";
 import { forecaster, inputs, forecastAt, step } from "./forecast.mjs";
 import { createInterior, layouts } from "./interior.mjs";
@@ -16,7 +18,8 @@ import {
   valid,
 } from "./simulation.mjs";
 const $ = (id) => document.getElementById(id);
-let busiest,
+let roomView,
+  busiest,
   settings,
   run,
   map,
@@ -37,6 +40,10 @@ const modelText = `<h3>How fast will the seats fill?</h3>
 <p>The model learns from 4,096 synthetic walks. For each route, it draws times from the 128 closest walks by distance. Each of 256 replays samples who follows advice and how long each walk takes. Everyone else goes to the nearest open building.</p>
 <p>Every five seconds the blue line gives the median number of newly occupied seats. The band spans the 10th to 90th percentiles. Full is the fraction of these replays with no free seats. The green line reveals the selected simulation as time passes.</p>
 <p>These forecasts describe a simulated world. Training and evaluation share assumptions about speed and departure. No live data or measured forecast performance at Linnaeus University is available.</p>`;
+const walkText = `<h3>Walk through a study area</h3>
+<p>Drag to look around. With the room focused, use W and S to walk, A and D to move sideways, or the arrow keys to walk and turn. On touchscreens, hold the arrows. Entrance restores the starting view. Use the room menu to change areas.</p>
+<p>The small plan shows your position. Green chairs are available. Blue chairs show arrivals and grey chairs were already occupied. Gold marks the selected desk. Find free desk moves the camera to an open desk without reserving it. Entering from a seated student's arrival shows their illustrative desk. Playback changes occupancy. Walking inside never changes the clock or the simulation.</p>
+<p>The rooms, lighting and views through the windows are illustrative. This is not a map for indoor navigation.</p>`;
 const roomText = `<h3>Illustrative study areas</h3>
 <p>The seven library names and their study types follow the <a href="https://www.lnu.se/globalassets/dokument---gemensamma/bibliotek/pa-biblioteket/aktivitetszoner-ubvaxjo.pdf">university’s study-zone overview</a>. Silent is for individual study. Quiet allows low conversation. Social permits discussion.</p>
 <p>Each level is a schematic. Floor shapes, furniture, counts and layouts are invented. The spaces in B and G are entirely hypothetical. Select a level to enlarge it, then select it again to return.</p>
@@ -149,6 +156,11 @@ function initJourney() {
     at(equivalentTime(p, selected(), t));
   };
   $("perspective").onchange = drawStudent;
+  $("enterDesk").onclick = () => {
+    const p = selected(),
+      index = Math.max(0, roomNames(p.target).indexOf(p.desk?.name));
+    visit(p.target, index, p.seated ? p.id : 0);
+  };
   $("allRooms").onclick = () => showInside(selected().target);
   $("depart").onclick = () => {
     pause();
@@ -202,18 +214,27 @@ function chooseBuilding(building, level = "all") {
   );
   $("level").value = level;
 }
+function visit(d, index = 0, id = 0, light = $("light").value === "warm" ? "warm" : "day") {
+  pause();
+  roomView.enter(d, index, id, light);
+  switchView("room", d, "all");
+  $("roomWorld").focus({ preventScroll: true });
+  $("viewer").scrollIntoView({ block: "nearest" });
+}
 function switchView(next, building = currentBuilding(), level = $("level").value) {
   if (mode === "journey" && next !== "journey") {
     pause();
     map.track();
   }
+  if (mode === "room" && next !== "room") roomView.leave();
   mode = next;
+  $("room").hidden = mode !== "room";
   $("journey").hidden = mode !== "journey";
   if (mode === "journey") prepareTrips();
   if (map) squareTools();
   $("viewer").dataset.mode = next;
   for (const el of document.querySelectorAll("#modes button"))
-    el.setAttribute("aria-pressed", el.dataset.mode === next);
+    el.setAttribute("aria-pressed", el.dataset.mode === (next === "room" ? "inside" : next));
   $("inside").hidden = mode !== "inside";
   $("forecast").hidden = mode !== "forecast";
   chooseBuilding(building, level);
@@ -227,6 +248,7 @@ function showInside(d) {
 function drawExtra() {
   if (!run || mode === "campus") return;
   if (mode === "journey") return drawStudent();
+  if (mode === "room") return roomView.update(plan(), t);
   prediction ??= predict(inputs(run, settings.policy));
   if (mode === "forecast") {
     drawForecast(run, plan(), prediction, t);
@@ -260,6 +282,15 @@ function drawExtra() {
   }
 }
 function initViews() {
+  roomView = createRoomView(drawExtra);
+  $("visit").onclick = () => visit(stops.includes($("view").value) ? $("view").value : "UB");
+  $("visitArea").onclick = () =>
+    visit(currentBuilding(), $("level").value === "all" ? 0 : 2 * Number($("level").value));
+  $("planView").onclick = () => {
+    const [building, n] = roomView.params();
+    switchView("inside", building, String(Math.floor(+n / 2)));
+  };
+  $("roomInfo").onclick = () => dialog("Walk inside", walkText + roomText);
   initJourney();
   predict = forecaster(routes);
   drawInterior = createInterior($("cutaway"), (level) => {
@@ -277,7 +308,8 @@ function initViews() {
       b.dataset.mode === "journey"
         ? startJourney
         : () => {
-            if (mode === "journey" && b.dataset.mode === "inside")
+            if (mode === "room" && b.dataset.mode === "inside") $("planView").click();
+            else if (mode === "journey" && b.dataset.mode === "inside")
               switchView("inside", selected().target, "all");
             else switchView(b.dataset.mode);
           };
@@ -340,11 +372,13 @@ function outlookCSV() {
 }
 function viewImage() {
   if (mode === "campus") return map.image();
+  if (mode === "room") return roomView.capture();
   drawExtra();
   if (mode === "journey") return $(finished() ? "desk" : "walk").toDataURL("image/jpeg", 0.9);
   return $(mode === "inside" ? "cutaway" : "chart").toDataURL("image/png");
 }
 function caption() {
+  if (mode === "room") return roomView.caption();
   if (mode === "journey")
     return (
       "Student #" +
@@ -385,7 +419,7 @@ const sources = `<h3>AfterClass · Växjö campus</h3>
 <p>Drag to pan, Shift-drag to rotate and tilt, scroll or pinch to zoom. With the map focused, use arrow keys, Q/E and +/−. Use Study areas for a keyboard alternative to the labels.</p>
 <h3>Follow a student</h3>
 <p>Choose a simulated student. Play follows the mapped walk and pauses at arrival. Overhead shows the surrounding group. Use Arrival to skip the walk. A gold ring marks a successful arrival on an illustrative study level. A missed seat shows a full study area. The strip counts vacancies across the building just before the student arrives. The room illustration follows the clock.</p>
-<p>Select a plan to compare the same fraction of the walk or the same student's arrival. Recommendations never reserve desks. The room and desk illustrate the order in which places filled. There is no indoor path or extra search time. Without WebGL 2 the moving camera uses a simplified flat terrain and building model.</p>
+<p>Select a plan to compare the same fraction of the walk or the same student's arrival. Recommendations never reserve desks. The room and desk illustrate the order in which places filled. Walking around the illustrative room adds no time to the simulated journey. Without WebGL 2 the moving camera uses a simplified flat terrain and building model.</p>
 <h3>Library square</h3>
 <p>Choose Watch library arrivals for a 1× replay starting three seconds before the most students are on the final approach. Eye level lowers the camera to standing height. Drag or use the arrow keys to orbit. Without WebGL 2 the camera angles and low sun are fixed. The figures show only students headed for the library and the totals cover all buildings. Select Campus model to hide them. The animation uses the same route distances, departure times and arrivals as the map.</p>
 <p>The library façade takes visual cues from <a href="https://commons.wikimedia.org/wiki/File:LNU_University_Library.JPG">an entrance photograph</a> and <a href="https://commons.wikimedia.org/wiki/File:LNU_Library_-_winter.jpg">a corner view</a>. Architectural details, furniture, student appearances and lighting are illustrative. Lighting is independent of the replay clock and actual weather.</p>
@@ -393,7 +427,7 @@ const sources = `<h3>AfterClass · Växjö campus</h3>
 <p>Most free seats sends everyone to the largest open pool. Nearest building uses each person's shortest walk. Coordinated matches students to slots to minimize total walking distance. If there are too few seats the extra students walk to their nearest open area. A suggestion never reserves a seat.</p>
 <p>Everyone who ignores the suggestion goes to the nearest open building. Seats go to the first arrivals. No one leaves or tries again. Walking speeds vary between 60 and 90 m/min, with departures in the first 45 seconds. The same seeded group is used in each comparison.</p>
 <p>Hypothetical free seats in the library, B and G respectively are 50/30/40 on quiet days, 35/21/28 on typical days and 20/12/16 in exam week. Closing a destination removes its capacity. All seats are modeled as interchangeable.</p>
-${roomText}${modelText}
+${walkText}${roomText}${modelText}
 <p><a href="pilot.html" target="_blank" rel="noopener">Open the arrival worksheet</a> to test a proposed walk with synthetic practice data or aggregate counts.</p>
 <h3>Data and limits</h3>
 <p><a href="https://www.lnu.se/en/student/during-your-studies/bookable-work-places/">Linnaeus University study spaces</a> · <a href="https://www.lnu.se/en/library/about-the-library/study-environment/">Library study zones</a>. Consult university services for actual spaces and booking rules.</p>
@@ -403,6 +437,7 @@ ${roomText}${modelText}
 const close = () => $("dialog").close();
 $("close").onclick = close;
 function dialog(title, content, actions = [["Close", close]]) {
+  roomView?.stop();
   pause();
   $("title").textContent = title;
   $("body").innerHTML = content;
@@ -481,7 +516,8 @@ function pause() {
 }
 function squareTools() {
   const square = map.isSquare();
-  $("tour").hidden = mode !== "campus" || (!square && busiest == null);
+  $("tour").hidden = mode !== "campus";
+  $("visit").hidden = square;
   $("height").hidden = $("leaveSquare").hidden = $("enterLibrary").hidden = !square;
   $("height").textContent = $("view").value === "eye" ? "Elevated" : "Eye level";
   $("watch").hidden = busiest == null;
@@ -758,17 +794,19 @@ function download(name, content, type) {
 function save() {
   const url = new URL(location.pathname, location.origin);
   url.hash =
-    (mode === "journey" ? "v4/" : mode === "campus" ? "v3/" : "v2/") +
+    (mode === "room" ? "v5/" : mode === "journey" ? "v4/" : mode === "campus" ? "v3/" : "v2/") +
     [
       ...Object.keys(defaults).map((k) => settings[k]),
       $("view").value,
       $("layer").value,
-      mode === "journey" ? t : Math.floor(t),
-      ...(mode === "journey"
-        ? [studentId, $("perspective").value, $("speed").value, $("light").value]
-        : mode === "campus"
-          ? [$("light").value, $("speed").value]
-          : [mode, currentBuilding(), $("level").value]),
+      mode === "room" || mode === "journey" ? t : Math.floor(t),
+      ...(mode === "room"
+        ? roomView.params()
+        : mode === "journey"
+          ? [studentId, $("perspective").value, $("speed").value, $("light").value]
+          : mode === "campus"
+            ? [$("light").value, $("speed").value]
+            : [mode, currentBuilding(), $("level").value]),
     ]
       .map(encodeURIComponent)
       .join("/");
@@ -832,7 +870,7 @@ function save() {
   };
   dialog(
     "Export",
-    '<p>Share the settings, time and location preset. Campus links include the lighting and replay speed. Student links include the student number and camera too. The written request and manual camera adjustments stay private.</p><input id="url" aria-label="Share link" readonly><button id="copy" class="link">Copy link</button>',
+    '<p>Share the settings, time and location preset. Campus links include the lighting and replay speed. Student links include the student number and camera too. Room links open at the entrance or at the selected student’s desk. Manual camera movements and the written request stay private.</p><input id="url" aria-label="Share link" readonly><button id="copy" class="link">Copy link</button>',
     [
       ["Plans (CSV)", csv],
       ["Forecast data", outlookCSV],
@@ -877,6 +915,14 @@ function restore() {
     const exists = (id, v) => [...$(id).options].some((o) => o.value === v);
     if (
       ((version === "v1" && !extra.length) ||
+        (version === "v5" &&
+          extra.length === 4 &&
+          stops.includes(extra[0]) &&
+          /^\d$/.test(extra[1]) &&
+          +extra[1] < roomNames(extra[0]).length &&
+          exists("roomLight", extra[2]) &&
+          /^(0|[1-9]\d{0,2})$/.test(extra[3]) &&
+          +extra[3] <= q.students) ||
         (version === "v4" &&
           extra.length === 4 &&
           /^[1-9]\d{0,2}$/.test(extra[0]) &&
@@ -896,7 +942,7 @@ function restore() {
       valid(q) &&
       exists("view", view) &&
       exists("layer", layer) &&
-      (version === "v4" ? /^\d{1,4}(?:\.\d{1,20})?$/ : /^\d{1,4}$/).test(time)
+      (version === "v4" || version === "v5" ? /^\d{1,4}(?:\.\d{1,20})?$/ : /^\d{1,4}$/).test(time)
     ) {
       $("layer").value = layer;
       $("light").value = version === "v3" ? extra[0] : "day";
@@ -906,7 +952,8 @@ function restore() {
       change(q, true, +time);
       restoring = false;
       map.go(view);
-      if (version === "v4") {
+      if (version === "v5") visit(extra[0], +extra[1], +extra[3], extra[2]);
+      else if (version === "v4") {
         studentId = +extra[0];
         $("perspective").value = extra[1];
         $("speed").value = extra[2];

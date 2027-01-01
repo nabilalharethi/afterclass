@@ -134,6 +134,24 @@ vec3 facade(vec3 c,vec2 st,vec3 view) {
   brick.x+=step(.5,fract(brick.y*.5))*.5;
   c*=.98+.08*grain(st)-.135*seam(brick,vec2(.027,.043));
   if(ribbon) c*=1.-.18*seam(vec2(0.5,uv.y-.1),vec2(0.,.045));
+  // Individual clay tones, recessed window reveals and reflected tree line
+  // only at close range. At map scale the original footprint stays legible.
+  if(scal.z>.02){
+    float cell=grain(floor(brick)+.5);
+    c*=.93+cell*.145;
+    vec2 inset=limit-gap;
+    float rim=min(inset.x,inset.y);
+    float aa=clamp(max(fw.x,fw.y),.002,.08);
+    float lip=1.-smoothstep(.007,.012+aa,abs(rim+.011));
+    float interior=smoothstep(.002,.047+aa,rim);
+    c=mix(c,vec3(.69,.66,.61),.65*lip);
+    float foliage=cloud((view.xy+view.z*.4)*25.+floor(uv)*.017);
+    float skyline=smoothstep(-.06,.08,-view.z+.33*(foliage-.5));
+    vec3 reflection=mix(vec3(.18,.24,.21)*(.75+foliage),haze(light.z),skyline);
+    glass=mix(glass,reflection,.18+.12*abs(view.z));
+    glass*=.52+.48*interior;
+    glass+=.08*smoothstep(.13,.25,fract(uv.y));
+  }
   return mix(c,glass+frame*.15,pane);
 }
 vec3 glazing(vec3 view,vec3 normal){

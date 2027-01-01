@@ -41,7 +41,14 @@ const colors = { Silent: "#316ca3", Quiet: "#28735e", Social: "#b0543c", Study: 
 const seats = { open: "#088263", prior: "#69747c", new: "#1858c1", closed: "#aaaead" };
 export function seating(building, capacity, taken) {
   const areas = layouts[building].map((floor) =>
-    floor.map(([name, kind, n]) => ({ name, kind, states: Array(n), free: 0, arrivals: 0 })),
+    floor.map(([name, kind, n]) => ({
+      name,
+      kind,
+      states: Array(n),
+      order: Array(n),
+      free: 0,
+      arrivals: 0,
+    })),
   );
   const slots = areas.flat().flatMap((a) => a.states.fill(null).map((_, i) => ({ a, i })));
   if (
@@ -69,6 +76,7 @@ export function seating(building, capacity, taken) {
             ? "new"
             : "open";
     a.states[i] = status;
+    a.order[i] = j - (slots.length - capacity);
     a.free += Number(status === "open");
     a.arrivals += Number(status === "new");
   });

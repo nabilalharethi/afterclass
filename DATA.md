@@ -48,6 +48,18 @@ The [Växjö library study-zone diagram](https://www.lnu.se/globalassets/dokumen
 
 Each destination starts with an illustrative desk pool of 50, 30 or 40 places. A fixed shuffle sets the order that desks are filled. Reducing the initial supply marks desks as occupied before the simulation starts. Arrivals fill the remaining desks. Rewinding restores their earlier states exactly. Predictions refer to the whole building, even when viewing a single level.
 
+### Walking through a room
+
+The walkable model uses two rows of desks per area, a central aisle and a 1.59 m camera height. Each area is a separate scene with illustrative windows and furnishings. A camera with a 0.22 m clearance moves in steps of at most 0.08 m, sliding along obstacles. These dimensions govern the camera only. Switching rooms or using **Find free desk** moves the viewpoint instantly and does not change travel times, recommendations or seat counts.
+
+For each building, the replay orders successful arrivals by time and student ID. It maps each arrival to the next vacant desk in the same fixed shuffle as the cutaway. The chair appears occupied at the precise arrival time, including fractions of a second. The clock displays whole seconds. A gold chair marks the selected student or the available desk under inspection. The camera, room lighting and selection have no effect on the forecast.
+
+The room renderer draws the same textured triangles using WebGL 2 or a software depth buffer. The latter reduces resolution during movement. The oak, shelving, fabric, floor shadows, signs and outdoor views are generated in the browser. Daylight, low sun and evening are visual presets independent of the clock. The outdoor and seated figures share a body model. No real student identities or room scans are used.
+
+Room links (v5) store the six experimental settings, campus view, layer, exact replay time, building, zero-based room index, lighting and optional student number. Zero opens the entrance. A matching seated student opens their desk. Free-desk selections and camera movements are local. The offline report captures the current viewpoint. The earlier v1–v4 links still load.
+
+### Forecast inputs
+
 At noon the model knows initial vacancies, the number following advice and each origin and recommendation. It excludes realized destinations, individual adoption, arrival order and travel times. The user can set the adoption rate. It is an assumption, not a learned estimate.
 
 1. With seed 730425, generate 4,096 independent synthetic route lengths from 20 to 400 m, walking speeds from 60 to 90 m/min and departure delays from 0 to 45 seconds. All three are uniform. Retain the total time from noon to arrival.

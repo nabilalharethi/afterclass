@@ -1,0 +1,270 @@
+import { stops, names } from "./simulation.mjs";
+import { studyRoom, roomNames, approach, clamp, stepCamera, depth } from "./rooms.mjs";
+import { materials } from "./materials.mjs";
+import { roomScene } from "./roomscene.mjs";
+import { roomRenderer } from "./raster.mjs";
+
+const $ = (id) => document.getElementById(id);
+function locator(room, c, selected) {
+  const g = $("locator").getContext("2d");
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, 300, 260);
+  g.translate(150, 243);
+  g.scale(23, -23);
+  const rect = (x, y, w, h, fill) => {
+    g.fillStyle = fill;
+    g.fillRect(x, y, w, h);
+  };
+  const h = room.half;
+  rect(-h, 0, h * 2, depth, "#e7e3dd");
+  rect(-h, depth - 0.18, 2 * h, 0.18, "#90bdcc");
+  rect(-h, 0.4, 0.46, depth - 0.95, "#987e63");
+  for (const [i, p] of room.desks.entries()) {
+    rect(p.x - 0.643, p.y - 0.35, 1.286, 0.7, "#c9a67c");
+    rect(
+      p.x - 0.37,
+      p.y - 0.99,
+      0.74,
+      0.57,
+      i === selected
+        ? "#df8a15"
+        : { open: "#087961", closed: "#969b99", prior: "#626b77", new: "#2a5c9d" }[p.state],
+    );
+  }
+  g.translate(c.x, c.y);
+  g.rotate(-c.yaw);
+  g.beginPath();
+  g.moveTo(0, 0.66);
+  g.lineTo(0.46, -0.46);
+  g.lineTo(0, -0.27);
+  g.lineTo(-0.46, -0.46);
+  g.closePath();
+  g.lineWidth = 0.2;
+  g.strokeStyle = "white";
+  g.stroke();
+  g.fillStyle = "#132f4d";
+  g.fill();
+}
+
+export function createRoomView(redraw) {
+  const canvas = $("roomWorld"),
+    zone = $("zone"),
+    light = $("roomLight");
+  let render,
+    room,
+    cam,
+    scene,
+    textures,
+    materialKey,
+    sceneKey,
+    selected = -1,
+    follow = 0;
+  let active = false,
+    drag,
+    moveFrame = 0,
+    still = 0,
+    last = 0;
+  const keys = new Set();
+  for (const d of stops) {
+    const group = document.createElement("optgroup");
+    group.label = names[d];
+    roomNames(d).forEach((label, i) =>
+      group.append(new Option((d === "UB" ? "UB" : d) + " · " + label, d + "/" + i)),
+    );
+    zone.append(group);
+  }
+  function paint(moving = false) {
+    if (!active || !scene) return;
+    render ??= roomRenderer(canvas);
+    render(scene, cam, moving);
+    locator(room, cam, selected);
+    clearTimeout(still);
+    if (moving) still = setTimeout(() => paint(), 160);
+  }
+  function update(plan, t) {
+    const [d, n] = zone.value.split("/");
+    const next = studyRoom(plan, d, +n, t);
+    if (follow > plan.people.length) follow = 0;
+    const key = [d, n, light.value].join("/");
+    const changed = !room || room.d !== d || room.index !== +n;
+    if (materialKey !== key) {
+      materialKey = key;
+      textures = materials(next, light.value);
+    }
+    const focus = next.desks.findIndex((p) => p.id === follow);
+    if (!cam || changed) {
+      selected = focus;
+      cam = approach(next, focus);
+    } else if (follow) selected = focus;
+    else if (next.desks[selected]?.state !== "open") selected = -1;
+    room = next;
+    const token = [key, selected, ...room.desks.map((p) => p.id ?? p.state)].join("/");
+    if (token === sceneKey && active) return;
+    active = true;
+    sceneKey = token;
+    scene = roomScene(room, textures, light.value, selected);
+    const seats = room.closed
+      ? "Closed in this simulation"
+      : room.free + " of " + room.desks.length + " desks free";
+    $("roomName").textContent = room.name + " · " + room.kind;
+    $("roomFree").textContent = seats + (focus >= 0 ? " · #" + follow : "");
+    $("findSeat").hidden = focus < 0 && !room.free;
+    $("findSeat").textContent =
+      focus >= 0
+        ? "Find #" + follow
+        : selected < 0 || room.free < 2
+          ? "Find free desk"
+          : "Next free desk";
+    $("legend").textContent = names[d] + " · " + room.name;
+    $("tip").textContent = "Illustrative room · Simulated seats";
+    canvas.setAttribute(
+      "aria-label",
+      names[d] +
+        ", " +
+        room.name +
+        ". " +
+        seats +
+        ". " +
+        (focus >= 0 ? "Gold chair marks Student #" + follow + "." : ""),
+    );
+    paint();
+  }
+  function stop() {
+    drag = null;
+    keys.clear();
+    cancelAnimationFrame(moveFrame);
+    moveFrame = 0;
+    clearTimeout(still);
+  }
+  function leave() {
+    stop();
+    active = false;
+  }
+  function enter(d, index, student = 0, lighting = "day") {
+    leave();
+    zone.value = d + "/" + index;
+    light.value = lighting;
+    follow = student;
+    cam = null;
+  }
+  function move(now) {
+    if (!active || !keys.size) {
+      moveFrame = 0;
+      paint();
+      return;
+    }
+    const dt = clamp((now - last) / 1000, 0.001, 0.084);
+    last = now;
+    const key = (n) => Number(keys.has(n));
+    const forward =
+      Number(keys.has("KeyW") || keys.has("ArrowUp")) -
+      Number(keys.has("KeyS") || keys.has("ArrowDown"));
+    const right = key("KeyD") - key("KeyA");
+    cam.yaw += (key("ArrowRight") - key("ArrowLeft")) * dt * 1.72;
+    const s = (dt * 2.15) / Math.max(1, Math.hypot(forward, right));
+    stepCamera(room, cam, right * s, forward * s);
+    paint(true);
+    moveFrame = requestAnimationFrame(move);
+  }
+  function push(code) {
+    if (!active) return;
+    keys.add(code);
+    if (!moveFrame) {
+      last = performance.now() - 30;
+      move(last + 30);
+    }
+  }
+  canvas.onkeydown = (e) => {
+    if (
+      !["KeyW", "KeyS", "KeyA", "KeyD", "ArrowUp", "ArrowLeft", "ArrowRight", "ArrowDown"].includes(
+        e.code,
+      ) ||
+      e.ctrlKey ||
+      e.altKey ||
+      e.metaKey
+    )
+      return;
+    e.preventDefault();
+    if (!e.repeat) push(e.code);
+  };
+  window.addEventListener("keyup", (e) => keys.delete(e.code));
+  window.addEventListener("blur", stop);
+  canvas.onblur = stop;
+  canvas.onpointerdown = (e) => {
+    if (drag || e.button !== 0) return;
+    canvas.focus({ preventScroll: true });
+    canvas.setPointerCapture(e.pointerId);
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  };
+  canvas.onpointermove = (e) => {
+    if (!drag || drag.id !== e.pointerId) return;
+    cam.yaw -= (e.clientX - drag.x) * 0.006;
+    cam.pitch = clamp(cam.pitch + (e.clientY - drag.y) * 0.005, -1.13, 0.97);
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    paint(true);
+  };
+  canvas.onlostpointercapture = () => (drag = null);
+  for (const b of document.querySelectorAll("#pad button")) {
+    const code = b.dataset.move;
+    b.onpointerdown = (e) => {
+      e.preventDefault();
+      b.setPointerCapture(e.pointerId);
+      push(code);
+    };
+    b.onlostpointercapture = b.onpointercancel = b.onpointerup = () => keys.delete(code);
+    b.onclick = (e) => {
+      if (e.detail === 0) {
+        push(code);
+        keys.delete(code);
+      }
+    };
+  }
+  $("entrance").onclick = () => {
+    cam = approach(room);
+    paint();
+    canvas.focus({ preventScroll: true });
+  };
+  $("findSeat").onclick = () => {
+    if (!room.desks.some((p) => p.id === follow)) {
+      follow = 0;
+      for (let j = 1; j <= room.desks.length; j++) {
+        const i = (selected + j) % room.desks.length;
+        if (room.desks[i].state === "open") {
+          selected = i;
+          break;
+        }
+      }
+    }
+    cam = approach(room, selected);
+    sceneKey = null;
+    redraw();
+    canvas.focus({ preventScroll: true });
+  };
+  zone.onchange = () => {
+    follow = 0;
+    cam = null;
+    redraw();
+  };
+  light.onchange = redraw;
+  new ResizeObserver(() => paint()).observe(canvas);
+  return {
+    enter,
+    leave,
+    update,
+    stop,
+    params: () => [...zone.value.split("/"), light.value, follow],
+    capture() {
+      paint();
+      return canvas.toDataURL("image/jpeg", 0.92);
+    },
+    caption: () =>
+      [
+        names[room.d],
+        room.name,
+        $("roomFree").textContent,
+        light.selectedOptions[0].textContent,
+        "Illustrative room",
+      ].join(" · "),
+  };
+}

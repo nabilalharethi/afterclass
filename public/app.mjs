@@ -186,9 +186,11 @@ function caption() {
     return [
       $("view").selectedOptions[0].textContent,
       $("layer").selectedOptions[0].textContent,
-      $("light").disabled || !map.has3D
-        ? "2D"
-        : $("light").selectedOptions[0].textContent + " (illustrative)",
+      map.isSquare() && !map.has3D
+        ? "Fixed camera · low sun (illustrative)"
+        : $("light").disabled || !map.has3D
+          ? "2D"
+          : $("light").selectedOptions[0].textContent + " (illustrative)",
       "© OpenStreetMap contributors",
     ].join(" · ");
   if (mode === "inside")
@@ -209,7 +211,7 @@ const sources = `<h3>AfterClass · Växjö campus</h3>
 <h3>Try the experiment</h3><p>Play the timeline from noon. Each dot is a simulated student. Select a building label to inspect the group or highlight its paths. The map shows seats taken so far out of starting vacancies. Final demand shows everyone sent there. Orange means someone misses a seat.</p>
 <p>Drag to pan, Shift-drag to rotate and tilt, scroll or pinch to zoom. With the map focused, use arrow keys, Q/E and +/−. Use Study areas for a keyboard alternative to the labels.</p>
 <h3>Library square</h3>
-<p>Choose Watch library arrivals for a 1× replay starting three seconds before the most students are on the final approach. Eye level lowers the camera to standing height. Drag or use the arrow keys to orbit. The figures show only students headed for the library and the totals cover all buildings. Select Campus model to hide them. The animation uses the same route distances, departure times and arrivals as the map.</p>
+<p>Choose Watch library arrivals for a 1× replay starting three seconds before the most students are on the final approach. Eye level lowers the camera to standing height. Drag or use the arrow keys to orbit. Without WebGL 2 the camera angles and low sun are fixed. The figures show only students headed for the library and the totals cover all buildings. Select Campus model to hide them. The animation uses the same route distances, departure times and arrivals as the map.</p>
 <p>The library façade takes visual cues from <a href="https://commons.wikimedia.org/wiki/File:LNU_University_Library.JPG">an entrance photograph</a> and <a href="https://commons.wikimedia.org/wiki/File:LNU_Library_-_winter.jpg">a corner view</a>. Architectural details, furniture, student appearances and lighting are illustrative. Lighting is independent of the replay clock and actual weather.</p>
 <h3>What changes?</h3>
 <p>Most free seats sends everyone to the largest open pool. Nearest building uses each person's shortest walk. Coordinated matches students to slots to minimize total walking distance. If there are too few seats the extra students walk to their nearest open area. A suggestion never reserves a seat.</p>
@@ -303,7 +305,7 @@ function pause() {
 }
 function squareTools() {
   const square = map.isSquare();
-  $("tour").hidden = mode !== "campus" || !map.has3D || (!square && busiest == null);
+  $("tour").hidden = mode !== "campus" || (!square && busiest == null);
   $("height").hidden = $("leaveSquare").hidden = $("enterLibrary").hidden = !square;
   $("height").textContent = $("view").value === "eye" ? "Elevated" : "Eye level";
   $("watch").hidden = busiest == null;
@@ -353,6 +355,9 @@ function at(seconds) {
         : layer === "load"
           ? "Final demand / starting seats"
           : "Illustrative model · Drag to orbit";
+  if (map.isSquare() && !map.has3D)
+    $("tip").textContent =
+      layer === "routes" ? "Campus totals · Fixed camera · Low sun" : "Fixed camera · Low sun";
   if (!raf) pause();
 }
 function play() {
@@ -378,7 +383,7 @@ function change(q, redraw = true, seconds = t) {
   run = compare(routes, q);
   if (redraw) drawForm($("settings"), q, (v) => change(v, false));
   const r = plan();
-  busiest = map.has3D ? arrivalStart(r, routes) : null;
+  busiest = arrivalStart(r, routes);
   squareTools();
   $("summary").innerHTML =
     "<h2>Seated on the first try</h2>" +

@@ -26,6 +26,12 @@ The outdoor approach shows simulated library-bound walkers within x = 6583–665
 
 The **Watch library arrivals** shortcut scans the selected replay at one-second intervals and starts three seconds before the first maximum number on the approach. It is hidden for scenarios with no library arrivals. This retrospective selection does not feed the forecast. Reduced-motion mode opens the replay paused. Campus links include the view, layer, time, lighting and speed. Older v1 and v2 links remain readable.
 
+### Fixed cameras
+
+On browsers without WebGL 2, the square uses two empty backgrounds rendered by the project itself. The browser projects the animated figures from the same joint positions onto those views using Canvas 2D. This keeps the selected time, entrances and occupancy in sync with the map. The fixed views have simpler shading and no depth test against street furniture. Only the chosen background loads on demand.
+
+To regenerate either WebP, select **Library square** or **Eye level · Library**, then **Campus model** and **Low sun** in a WebGL 2 browser. Use a landscape viewport with the map wider than it is tall, reset the camera by reselecting the location, and export the underlying canvas without the labels layer. The two included renders use a 1415 × 1080 canvas, a horizontal span of 61 m and WebP quality 0.86.
+
 ## Interiors and forecasts
 
 The [Växjö library study-zone diagram](https://www.lnu.se/globalassets/dokument---gemensamma/bibliotek/pa-biblioteket/aktivitetszoner-ubvaxjo.pdf) supplies seven zone names and their study types. Lugnet is silent. Balkongen, Paradiset, Magasinet and Underlandet are quiet. Torget and Entrén are social areas. The cutaways, desk counts and furniture are illustrative. All room names and layouts in B and G are hypothetical. The diagram is unsuitable for navigation.

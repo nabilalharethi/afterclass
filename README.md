@@ -16,7 +16,7 @@ Choose **Watch library arrivals** to jump to the busiest part of the approach fo
 
 ![Simulated walkers approaching the glazed library façade at low sun](library-square.webp)
 
-At 12:00:40 in the default experiment, 16 students from H are on the approach. Only those in the camera’s field of view appear here. The totals below the map cover the whole campus. The three lighting presets are illustrative and independent of replay time. Pick **Campus model** for a clear architectural view. The square requires WebGL 2.
+At 12:00:40 in the default experiment, 16 students from H are on the approach. Only those in the camera’s field of view appear here. The totals below the map cover the whole campus. The three lighting presets are illustrative and independent of replay time. Pick **Campus model** for a clear architectural view. Browsers without WebGL 2 can replay both fixed views of the square in low sun. Interactive orbit and lighting controls require WebGL 2.
 
 ## Try it in a minute
 
@@ -26,7 +26,7 @@ At 12:00:40 in the default experiment, 16 students from H are on the approach. O
 4. Switch to **Interiors**. Pick a level to enlarge it. Green seats are free, grey ones were already taken and blue ones show arrivals since noon.
 5. Switch to **Forecast**. Drag across the chart or use the timeline. Compare the blue forecast to the green replay as it unfolds. **Export** saves a shareable link, a CSV or an offline report of the current view.
 
-Drag to pan. Shift-drag to rotate and tilt. Scroll or pinch to zoom. Keyboard controls include the arrows, Q, E, + and −. Use **Study areas** to inspect destinations without a pointer. Browsers without WebGL 2 get a flat map.
+Drag to pan. Shift-drag to rotate and tilt. Scroll or pinch to zoom. Keyboard controls include the arrows, Q, E, + and −. Use **Study areas** to inspect destinations without a pointer. Browsers without WebGL 2 get a flat campus map and the same walking replay in the square.
 
 ![The simulated library at 12:01:25 alongside occupancy curves for the library and Buildings B and G](study-spaces.webp)
 

@@ -28,7 +28,7 @@ export function onSquare(people, routes, t) {
 
 // A simple articulated figure, built in metres in the direction of travel.
 // Gait is a function of distance so pausing and seeking are deterministic.
-export function student(vertex, person, elevation, sun) {
+export function student(vertex, person, elevation, sun, section) {
   const { x, y, id, angle, d } = person;
   const co = Math.cos(angle),
     si = Math.sin(angle),
@@ -53,7 +53,8 @@ export function student(vertex, person, elevation, sun) {
         const theta = (i * Math.PI) / 4;
         current.push(world(a + rx * Math.cos(theta), b + ry * Math.sin(theta), h));
       }
-      if (last)
+      if (last && section) section(color, last, current);
+      else if (last)
         for (let i = 0; i < 8; i++) {
           const j = (i + 1) % 8;
           for (const v of [last[i], last[j], current[i], current[i], last[j], current[j]])

@@ -7,6 +7,8 @@ import { forecaster, inputs, step, horizon, trials } from "./public/forecast.mjs
 const types = {
   "index.html": "text/html",
   "pilot.html": "text/html",
+  "eye.webp": "image/webp",
+  "square.webp": "image/webp",
   "map.css": "text/css",
   "campus.bin": "application/octet-stream",
   ...Object.fromEntries(
@@ -17,6 +19,7 @@ const types = {
       "architecture",
       "lighting",
       "walkers",
+      "fixed",
       "simulation",
       "streets",
       "forecast",
@@ -104,7 +107,8 @@ createServer(async (req, res) => {
     const file = await asset(name);
     res
       .writeHead(200, {
-        "Content-Type": types[name] + (name.endsWith(".bin") ? "" : "; charset=utf-8"),
+        "Content-Type":
+          types[name] + (name.endsWith(".bin") || name.endsWith(".webp") ? "" : "; charset=utf-8"),
       })
       .end(file);
   } catch {

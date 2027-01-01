@@ -3,13 +3,22 @@ import { position } from "./simulation.mjs";
 // Show only the last outdoor approach. Side offsets keep simultaneous arrivals
 // legible. They taper to zero at the meeting point and never affect the solver.
 export function onSquare(people, routes, t) {
+  return walkingGroup(people, routes, t);
+}
+
+// A moving camera follows the same cohort beyond the square. Exclude its
+// owner and avoid placing a second figure directly inside the camera.
+export function walkingGroup(people, routes, t, eye) {
   const walkers = [];
   for (const p of people) {
-    if (p.target !== "UB" || t < p.depart || t >= p.arrival) continue;
+    if ((eye ? p.id === eye.id : p.target !== "UB") || t < p.depart || t >= p.arrival) continue;
     const route = routes[p.o + p.target],
       f = (t - p.depart) / (p.arrival - p.depart);
     const [x, y] = position(route, f);
-    if (x < 6583 || x > 6658 || y < 7729 || y > 7756) continue;
+    if (eye) {
+      const depth = -(x - eye.x) * Math.sin(eye.angle) - (y - eye.y) * Math.cos(eye.angle);
+      if (depth < 1.8 || depth > 80 || Math.hypot(x - eye.x, y - eye.y) > depth * 1.7 + 1) continue;
+    } else if (x < 6583 || x > 6658 || y < 7729 || y > 7756) continue;
     const ahead = position(route, f + 0.5 / route.metres),
       behind = position(route, f - 0.5 / route.metres);
     const angle = Math.atan2(ahead[1] - behind[1], ahead[0] - behind[0]);

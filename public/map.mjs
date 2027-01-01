@@ -1,3 +1,4 @@
+import { createTracking } from "./tracking.mjs";
 import { backdrops, fitBackdrop, paintFigures } from "./fixed.mjs";
 import { position, frame as snapshot, stops, starts } from "./simulation.mjs";
 import { elevation, camera, renderer } from "./model.mjs";
@@ -249,9 +250,23 @@ export function setupMap(data, routes, select) {
     $("north").firstElementChild.style.transform = "rotate(" + c.angle + "rad)";
     $("flat").textContent = c.tilt ? "2D" : gl ? "3D" : "2D";
   }
+  const tracking = createTracking(data, ground, gl, canvas, z, routes);
+  let onFoot = false;
+  function track(...args) {
+    if (args.length) {
+      onFoot = true;
+      tracking.draw(...args, $("light").value);
+    } else if (onFoot) {
+      tracking.release();
+      onFoot = false;
+      flatSurface = undefined;
+      lastPatch = null;
+      schedule(true);
+    }
+  }
   let flatSurface;
   function paint() {
-    if (!w || !state) return;
+    if (onFoot || !w || !state) return;
     if (c.fixed) {
       const image = background($("view").value);
       fallback.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -306,7 +321,7 @@ export function setupMap(data, routes, select) {
     ground(t, x, y, size, res, !gl || !c.tilt);
   }
   function detail() {
-    if (c.fixed || c.span >= 4600 || !state) return;
+    if (onFoot || c.fixed || c.span >= 4600 || !state) return;
     const size = c.square ? 112 : Math.round(c.span * Math.max(1.7, (h / w) * 2.15));
     if (size > 8400) return;
     if (
@@ -340,7 +355,7 @@ export function setupMap(data, routes, select) {
     annotateIfReady();
   }
   function annotateIfReady() {
-    if (frame) return;
+    if (onFoot || frame) return;
     if (cam && plan) annotate();
     else schedule(true);
   }
@@ -492,6 +507,7 @@ export function setupMap(data, routes, select) {
   }
   return {
     go,
+    track,
     update,
     image,
     setTime(t) {

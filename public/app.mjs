@@ -1,3 +1,4 @@
+import { journeys, progress, equivalentTime, explanation } from "./journey.mjs";
 import { forecaster, inputs, forecastAt, step } from "./forecast.mjs";
 import { createInterior, layouts } from "./interior.mjs";
 import { createChart, stamp } from "./outlook.mjs";
@@ -40,6 +41,152 @@ const roomText = `<h3>Illustrative study areas</h3>
 <p>The seven library names and their study types follow the <a href="https://www.lnu.se/globalassets/dokument---gemensamma/bibliotek/pa-biblioteket/aktivitetszoner-ubvaxjo.pdf">university’s study-zone overview</a>. Silent is for individual study. Quiet allows low conversation. Social permits discussion.</p>
 <p>Each level is a schematic. Floor shapes, furniture, counts and layouts are invented. The spaces in B and G are entirely hypothetical. Select a level to enlarge it, then select it again to return.</p>
 <p>The illustrative pools hold 50, 30 and 40 places. Grey chairs were already occupied, blue chairs show new arrivals and green chairs are still free. A fixed seating order distributes arrivals for display. It does not predict where a particular person will sit.</p>`;
+let studentId = 31,
+  trips,
+  drawDesk,
+  lastRun,
+  lastId;
+const selected = () => trips[settings.policy];
+const shortName = (d) => (d === "UB" ? "Library" : "Building " + d);
+const finished = () => mode === "journey" && t >= selected().arrival;
+function prepareTrips() {
+  studentId = Math.min(studentId, settings.students);
+  if (lastRun === run && lastId === studentId) return;
+  lastRun = run;
+  lastId = studentId;
+  trips = journeys(run, studentId);
+  if ($("pupil").length !== settings.students) {
+    $("pupil").replaceChildren(
+      ...Array.from(
+        { length: settings.students },
+        (_, i) => new Option("Student #" + (i + 1), i + 1),
+      ),
+    );
+  }
+  $("pupil").value = String(studentId);
+  if (!$("choices").children.length) {
+    for (const policy of Object.keys(policies)) {
+      const b = document.createElement("button");
+      b.dataset.plan = policy;
+      b.onclick = () => {
+        if (policy === settings.policy) return;
+        const seconds = equivalentTime(selected(), trips[policy], t);
+        change({ ...settings, policy }, true, seconds);
+      };
+      $("choices").append(b);
+    }
+  }
+  for (const b of $("choices").children) {
+    const p = trips[b.dataset.plan];
+    b.setAttribute("aria-pressed", p.policy === settings.policy);
+    b.innerHTML = `<b>${policies[p.policy]}</b><span>${shortName(p.target)} · ${Math.round(p.metres)} m</span><span>${stamp(p.arrival)} · <em class="${p.seated ? "seated" : ""}">${p.seated ? "Seat" : "Full"}</em></span>`;
+  }
+  const p = selected(),
+    why = explanation(trips, settings.policy);
+  $("reason").textContent = why.order + " " + why.result + why.extra;
+  $("priorCount").textContent = shortName(p.target) + " before #" + p.id + " arrives";
+  $("freeCount").textContent = p.free + " of " + p.capacity + " free";
+  $("freeCount").dataset.full = p.free === 0;
+  $("vacancies").innerHTML =
+    "<i></i>".repeat(p.capacity - p.free) + '<i class="open"></i>'.repeat(p.free);
+}
+function drawStudent() {
+  const p = selected(),
+    f = progress(p, t),
+    done = finished();
+  const stopped = t < p.depart;
+  const place = shortName(p.target);
+  const title = "Building " + p.o + " → " + place;
+  const status = stopped
+    ? "Leaves at " + stamp(p.depart)
+    : Math.max(1, Math.round((1 - f) * p.metres)) + " m left";
+  const label = done
+    ? place + " · " + (p.seated ? "Seat found in " + p.desk.name : "No free seats")
+    : title + " · " + status;
+  $("routeReadout").textContent = label;
+  $("routeReadout").dataset.arrived = done;
+  $("walk").hidden = $("attribution").hidden = done;
+  $("arrivalSeats").hidden = $("desk").hidden = !done;
+  $("perspective").disabled = done;
+  const taken = frame(plan(), t).counts[p.target];
+  if (done) {
+    drawDesk(p.target, String(p.desk?.level ?? 0), p.capacity, taken, p.desk);
+  } else {
+    $("walk").setAttribute("aria-label", "Student #" + p.id + ". " + label);
+    map.track($("walk"), plan(), p, t, $("perspective").value);
+  }
+  $("legend").textContent = done
+    ? "Student #" +
+      p.id +
+      " · " +
+      (p.seated ? "Seated" : "Missed a seat") +
+      " at " +
+      stamp(p.arrival)
+    : (stopped
+        ? "Waiting at " + p.o
+        : Math.floor(p.metres * f) + " of " + Math.round(p.metres) + " m walked") +
+      " · Arrival " +
+      stamp(p.arrival);
+  $("tip").textContent = done
+    ? "Illustrative study level · Simulated seats"
+    : place + " · " + (p.capacity - taken) + " of " + p.capacity + " seats still free";
+}
+function startJourney() {
+  if (mode === "journey") return;
+  pause();
+  prepareTrips();
+  t = selected().depart;
+  $("speed").value = "5";
+  switchView("journey");
+}
+function initJourney() {
+  drawDesk = createInterior($("desk"));
+  $("pupil").onchange = () => {
+    pause();
+    const p = selected();
+    studentId = +$("pupil").value;
+    prepareTrips();
+    at(equivalentTime(p, selected(), t));
+  };
+  $("perspective").onchange = drawStudent;
+  $("allRooms").onclick = () => showInside(selected().target);
+  $("depart").onclick = () => {
+    pause();
+    at(selected().depart);
+  };
+  $("arrive").onclick = () => {
+    pause();
+    at(selected().arrival);
+  };
+  $("why").onclick = () => {
+    const p = selected(),
+      why = explanation(trips, settings.policy);
+    dialog(
+      "Student #" + p.id + " · " + policies[p.policy],
+      `<h3>Why this route?</h3><p>${why.rule} ${why.choice}${why.tradeoff}</p>
+       <h3>What happens at ${stamp(p.arrival)}?</h3><p>${p.demand === 1 ? "One student heads" : p.demand + " students head"} to ${names[p.target]}. ${why.order} ${why.result}${why.extra}</p>
+       <table><thead><tr><th>Plan</th><th>Walk to</th><th>Ahead</th><th>Free on arrival</th></tr></thead><tbody>
+       ${Object.values(trips)
+         .map(
+           (q) =>
+             `<tr class="${p === q ? "active" : ""}"><td>${policies[q.policy]}</td><td>${shortName(q.target)}</td><td>${q.ahead}</td><td>${q.free} / ${q.capacity}</td></tr>`,
+         )
+         .join("")}</tbody></table>
+       <p>These are three replays of the same simulated group. A suggestion never reserves a seat. Seats go in arrival order, with lower student numbers first in a tie. Desks are illustrative.</p>`,
+      [
+        [
+          "View arrival",
+          () => {
+            close();
+            at(p.arrival);
+          },
+        ],
+        ["Close", close],
+      ],
+    );
+  };
+}
+
 let mode = "campus",
   predict,
   prediction,
@@ -56,7 +203,13 @@ function chooseBuilding(building, level = "all") {
   $("level").value = level;
 }
 function switchView(next, building = currentBuilding(), level = $("level").value) {
+  if (mode === "journey" && next !== "journey") {
+    pause();
+    map.track();
+  }
   mode = next;
+  $("journey").hidden = mode !== "journey";
+  if (mode === "journey") prepareTrips();
   if (map) squareTools();
   $("viewer").dataset.mode = next;
   for (const el of document.querySelectorAll("#modes button"))
@@ -73,6 +226,7 @@ function showInside(d) {
 }
 function drawExtra() {
   if (!run || mode === "campus") return;
+  if (mode === "journey") return drawStudent();
   prediction ??= predict(inputs(run, settings.policy));
   if (mode === "forecast") {
     drawForecast(run, plan(), prediction, t);
@@ -106,6 +260,7 @@ function drawExtra() {
   }
 }
 function initViews() {
+  initJourney();
   predict = forecaster(routes);
   drawInterior = createInterior($("cutaway"), (level) => {
     $("level").value = $("level").value === level ? "all" : level;
@@ -118,7 +273,14 @@ function initViews() {
   chooseBuilding("UB");
   for (const b of document.querySelectorAll("#modes button")) {
     b.disabled = false;
-    b.onclick = () => switchView(b.dataset.mode);
+    b.onclick =
+      b.dataset.mode === "journey"
+        ? startJourney
+        : () => {
+            if (mode === "journey" && b.dataset.mode === "inside")
+              switchView("inside", selected().target, "all");
+            else switchView(b.dataset.mode);
+          };
   }
   $("building").onchange = () => {
     chooseBuilding(currentBuilding());
@@ -128,7 +290,7 @@ function initViews() {
   $("modelInfo").onclick = () => dialog("Forecast method", modelText);
   $("layoutInfo").onclick = () => dialog("Study spaces", roomText);
   const observer = new ResizeObserver(drawExtra);
-  for (const id of ["cutaway", "chart"]) observer.observe($(id));
+  for (const id of ["cutaway", "chart", "journeyScene"]) observer.observe($(id));
 }
 function outlookCSV() {
   prediction ??= predict(inputs(run, settings.policy));
@@ -179,9 +341,20 @@ function outlookCSV() {
 function viewImage() {
   if (mode === "campus") return map.image();
   drawExtra();
+  if (mode === "journey") return $(finished() ? "desk" : "walk").toDataURL("image/jpeg", 0.9);
   return $(mode === "inside" ? "cutaway" : "chart").toDataURL("image/png");
 }
 function caption() {
+  if (mode === "journey")
+    return (
+      "Student #" +
+      studentId +
+      " · " +
+      $("routeReadout").textContent +
+      " · " +
+      $("reason").textContent +
+      " · Simulated walk and illustrative seating · © OpenStreetMap contributors"
+    );
   if (mode === "campus")
     return [
       $("view").selectedOptions[0].textContent,
@@ -210,6 +383,9 @@ const sources = `<h3>AfterClass · Växjö campus</h3>
 <p>Independent research prototype by Nabil Al-Harethi. No university affiliation is implied. Occupancy, departures and choices are simulated. No live bookings, class schedules or student records are used.</p>
 <h3>Try the experiment</h3><p>Play the timeline from noon. Each dot is a simulated student. Select a building label to inspect the group or highlight its paths. The map shows seats taken so far out of starting vacancies. Final demand shows everyone sent there. Orange means someone misses a seat.</p>
 <p>Drag to pan, Shift-drag to rotate and tilt, scroll or pinch to zoom. With the map focused, use arrow keys, Q/E and +/−. Use Study areas for a keyboard alternative to the labels.</p>
+<h3>Follow a student</h3>
+<p>Choose a simulated student. Play follows the mapped walk and pauses at arrival. Overhead shows the surrounding group. Use Arrival to skip the walk. A gold ring marks a successful arrival on an illustrative study level. A missed seat shows a full study area. The strip counts vacancies across the building just before the student arrives. The room illustration follows the clock.</p>
+<p>Select a plan to compare the same fraction of the walk or the same student's arrival. Recommendations never reserve desks. The room and desk illustrate the order in which places filled. There is no indoor path or extra search time. Without WebGL 2 the moving camera uses a simplified flat terrain and building model.</p>
 <h3>Library square</h3>
 <p>Choose Watch library arrivals for a 1× replay starting three seconds before the most students are on the final approach. Eye level lowers the camera to standing height. Drag or use the arrow keys to orbit. Without WebGL 2 the camera angles and low sun are fixed. The figures show only students headed for the library and the totals cover all buildings. Select Campus model to hide them. The animation uses the same route distances, departure times and arrivals as the map.</p>
 <p>The library façade takes visual cues from <a href="https://commons.wikimedia.org/wiki/File:LNU_University_Library.JPG">an entrance photograph</a> and <a href="https://commons.wikimedia.org/wiki/File:LNU_Library_-_winter.jpg">a corner view</a>. Architectural details, furniture, student appearances and lighting are illustrative. Lighting is independent of the replay clock and actual weather.</p>
@@ -301,7 +477,7 @@ function stop() {
 function pause() {
   cancelAnimationFrame(raf);
   raf = 0;
-  $("play").textContent = run && t >= run.duration ? "Replay" : "Play";
+  $("play").textContent = run && (t >= run.duration || finished()) ? "Replay" : "Play";
 }
 function squareTools() {
   const square = map.isSquare();
@@ -362,25 +538,34 @@ function at(seconds) {
 }
 function play() {
   if (raf) return pause();
-  if (t >= run.duration) at(0);
+  if (finished()) at(selected().depart);
+  else if (t >= run.duration) at(0);
   let start = performance.now();
   function tick(now) {
     const delta = (now - start) / 1000;
+    if (mode === "journey" && delta < 1 / 30) {
+      raf = requestAnimationFrame(tick);
+      return;
+    }
     start = now;
-    at(t + delta * Number($("speed").value));
-    if (t >= run.duration) return pause();
+    const end = mode === "journey" ? selected().arrival : run.duration;
+    at(Math.min(end, t + delta * Number($("speed").value)));
+    if (t >= end) return pause();
     raf = requestAnimationFrame(tick);
   }
   $("play").textContent = "Pause";
   raf = requestAnimationFrame(tick);
 }
-function change(q, redraw = true, seconds = t) {
+function change(q, redraw = true, seconds) {
   if (!valid(q)) return;
+  const previous = mode === "journey" && seconds === undefined ? selected() : null;
   pause();
   stop();
   settings = q;
   prediction = null;
   run = compare(routes, q);
+  if (mode === "journey") prepareTrips();
+  seconds ??= previous ? equivalentTime(previous, selected(), t) : t;
   if (redraw) drawForm($("settings"), q, (v) => change(v, false));
   const r = plan();
   busiest = arrivalStart(r, routes);
@@ -573,15 +758,17 @@ function download(name, content, type) {
 function save() {
   const url = new URL(location.pathname, location.origin);
   url.hash =
-    (mode === "campus" ? "v3/" : "v2/") +
+    (mode === "journey" ? "v4/" : mode === "campus" ? "v3/" : "v2/") +
     [
       ...Object.keys(defaults).map((k) => settings[k]),
       $("view").value,
       $("layer").value,
-      Math.floor(t),
-      ...(mode === "campus"
-        ? [$("light").value, $("speed").value]
-        : [mode, currentBuilding(), $("level").value]),
+      mode === "journey" ? t : Math.floor(t),
+      ...(mode === "journey"
+        ? [studentId, $("perspective").value, $("speed").value, $("light").value]
+        : mode === "campus"
+          ? [$("light").value, $("speed").value]
+          : [mode, currentBuilding(), $("level").value]),
     ]
       .map(encodeURIComponent)
       .join("/");
@@ -645,7 +832,7 @@ function save() {
   };
   dialog(
     "Export",
-    '<p>Share the settings, time and location preset. Campus links include the lighting and replay speed. The written request and manual camera adjustments stay private.</p><input id="url" aria-label="Share link" readonly><button id="copy" class="link">Copy link</button>',
+    '<p>Share the settings, time and location preset. Campus links include the lighting and replay speed. Student links include the student number and camera too. The written request and manual camera adjustments stay private.</p><input id="url" aria-label="Share link" readonly><button id="copy" class="link">Copy link</button>',
     [
       ["Plans (CSV)", csv],
       ["Forecast data", outlookCSV],
@@ -664,6 +851,8 @@ function save() {
   };
 }
 function reset() {
+  studentId = 31;
+  $("perspective").value = "walk";
   switchView("campus", "UB", "all");
   $("prompt").value = examples[(example = 0)];
   $("layer").value = "routes";
@@ -688,6 +877,13 @@ function restore() {
     const exists = (id, v) => [...$(id).options].some((o) => o.value === v);
     if (
       ((version === "v1" && !extra.length) ||
+        (version === "v4" &&
+          extra.length === 4 &&
+          /^[1-9]\d{0,2}$/.test(extra[0]) &&
+          +extra[0] <= q.students &&
+          exists("perspective", extra[1]) &&
+          exists("speed", extra[2]) &&
+          exists("light", extra[3])) ||
         (version === "v3" &&
           extra.length === 2 &&
           exists("light", extra[0]) &&
@@ -700,7 +896,7 @@ function restore() {
       valid(q) &&
       exists("view", view) &&
       exists("layer", layer) &&
-      /^\d{1,4}$/.test(time)
+      (version === "v4" ? /^\d{1,4}(?:\.\d{1,20})?$/ : /^\d{1,4}$/).test(time)
     ) {
       $("layer").value = layer;
       $("light").value = version === "v3" ? extra[0] : "day";
@@ -710,7 +906,13 @@ function restore() {
       change(q, true, +time);
       restoring = false;
       map.go(view);
-      if (version === "v2") switchView(...extra);
+      if (version === "v4") {
+        studentId = +extra[0];
+        $("perspective").value = extra[1];
+        $("speed").value = extra[2];
+        $("light").value = extra[3];
+        switchView("journey");
+      } else if (version === "v2") switchView(...extra);
       else at(+time);
       return;
     }

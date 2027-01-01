@@ -2,13 +2,29 @@
 
 **Can a good recommendation create its own crowd?**
 
-[Open the 3D campus](https://www.nabil.se/research/afterclass/index.html) · [Library square at eye level](https://www.nabil.se/research/afterclass/index.html#v3/96/mixed/typical/none/100/coordinated/eye/routes/40/warm/1) · [Inside the library](https://www.nabil.se/research/afterclass/index.html#v2/96/mixed/typical/none/100/coordinated/campus/routes/85/inside/UB/all) · [Seat forecast](https://www.nabil.se/research/afterclass/index.html#v2/96/mixed/typical/none/100/coordinated/campus/routes/135/forecast/UB/all) · [Read the case study](https://www.nabil.se/projects/afterclass) · [Data and method](DATA.md)
+[Open the 3D campus](https://www.nabil.se/research/afterclass/index.html) · [Follow Student #31](https://www.nabil.se/research/afterclass/index.html#v4/96/mixed/typical/none/100/coordinated/campus/routes/39/31/walk/5/day) · [Library square at eye level](https://www.nabil.se/research/afterclass/index.html#v3/96/mixed/typical/none/100/coordinated/eye/routes/40/warm/1) · [Inside the library](https://www.nabil.se/research/afterclass/index.html#v2/96/mixed/typical/none/100/coordinated/campus/routes/85/inside/UB/all) · [Seat forecast](https://www.nabil.se/research/afterclass/index.html#v2/96/mixed/typical/none/100/coordinated/campus/routes/135/forecast/UB/all) · [Read the case study](https://www.nabil.se/projects/afterclass) · [Data and method](DATA.md)
 
 ![A 3D view of the Växjö campus with routes from lectures to three study areas](preview.webp)
 
 A lecture ends at noon. Ninety-six students need somewhere to study. The library has the most free seats. What happens when everyone gets that recommendation?
 
 AfterClass replays this decision at Linnaeus University's Växjö campus. Paths come from a real map. People, schedules and seat counts are simulated. This is an independent research prototype by Nabil Al-Harethi.
+
+## Follow a student
+
+[Start with Student #31](https://www.nabil.se/research/afterclass/index.html#v4/96/mixed/typical/none/100/coordinated/campus/routes/39/31/walk/5/day). Press **Play** to walk from Building K. Switch to **Overhead** to see who is nearby, or jump to **Arrival**. The replay pauses there. Switch plans to compare the same point in the walk, then select **Why this outcome?** for the recommendation and the arrival order.
+
+![First-person replay from Building K with a route inset and three outcomes for Student #31](student-walk.webp)
+
+| Advice | Destination | Walk | Arrived earlier | Free just before #31 | Outcome |
+| --- | --- | ---: | ---: | ---: | --- |
+| Most free seats | Library | 276 m | 53 | 0 | Full |
+| Nearest building | G | 216 m | 29 | 0 | Full |
+| Coordinated | Library | 276 m | 22 | 13 | Seated |
+
+Both library walks end at 12:03:47. Sending all 96 people to the library fills its 35 vacancies before #31 gets there. Coordinating the group sends 35 people there. Student #31 gets a seat, leaving 12 vacancies. Choose another student or change the experiment to see when the result changes.
+
+The gold ring identifies one illustrative desk. The strip shows the whole building just before arrival. The cutaway shows a study area at the current clock time. The outdoor walk ends at a mapped meeting point. The transition indoors adds no extra walking or search time.
 
 ## See the library up close
 

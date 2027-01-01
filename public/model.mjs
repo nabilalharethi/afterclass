@@ -1,5 +1,5 @@
 import { sceneVS, sceneFS, sunVS, sunFS, skyVS, skyFS, backdropFS } from "./lighting.mjs";
-import { onSquare, student } from "./walkers.mjs";
+import { walkingGroup, student } from "./walkers.mjs";
 import { library } from "./architecture.mjs";
 // North-up SWEREF coordinates in metres, with positive y towards the south.
 // Geometry is kept in local tiles so camera motion never rebuilds the city.
@@ -26,7 +26,7 @@ export function camera(w, h, c, height, flat = false) {
     si = Math.sin(c.angle),
     ct = Math.cos(c.tilt),
     st = Math.sin(c.tilt);
-  const z0 = height(c.x, c.y) + (c.square ? 5.9 : 0),
+  const z0 = c.eyeZ ?? height(c.x, c.y) + (c.square ? 5.9 : 0),
     dist = c.square ? 32 : (c.span * 2.35) / Math.max(0.4, Math.min(1, w / h));
   const k = flat ? 0 : 1 / dist;
   function project(x, y, z = height(x, y)) {
@@ -468,9 +468,9 @@ export function renderer(canvas, blocks, z, trees) {
     lastFrame = null;
   }
   let sunlight;
-  function walkers(people, routes, time) {
+  function walkers(people, routes, time, eye) {
     if (!buffer) return;
-    const list = onSquare(people, routes, time);
+    const list = walkingGroup(people, routes, time, eye);
     const key = list.length
       ? list.map((p) => [p.id, p.x, p.y, p.angle, p.d].join("/")).join(",")
       : "";

@@ -18,6 +18,16 @@ The shared strategy picks the largest open pool once. The nearest strategy minim
 
 The map counts current arrivals in Student routes mode. Final demand shows all students sent to each building compared with its original vacancies. The sidebar always compares final outcomes. Simulation results are conditional on this one cohort. A single run does not estimate a population effect.
 
+## Follow a student
+
+The three plans use the same student IDs, starting buildings, departures and speeds. The replay looks up the selected ID separately in each plan. Each result uses the actual destination after the decision to follow advice. It counts earlier arrivals there, breaking exact ties by ascending ID. Vacancies immediately before arrival are the initial capacity minus the number ahead, with a minimum of zero. Arrival times use full precision internally. The clock displays whole seconds.
+
+The camera follows the existing route at a simulated height of 1.62 m. It looks along a chord from 4 m behind to 7 m ahead with both ends bounded by the route. Nearby walking figures exclude the selected student. Browsers without WebGL 2 draw the same route with a simplified perspective projection, flat ground, building outlines and illustrative windows. The overhead view and inset are north-up.
+
+Selecting another plan preserves the fraction of the walk completed. At the destination, switching plans jumps to that student's new arrival time. A successful arrival highlights the desk that changes state between consecutive occupancy counts in the existing illustrative seating order. This does not model seat selection or indoor navigation. Explanations use the simulated arrival order and compare alternative group decisions. They are separate from the noon forecast and require no external AI service.
+
+A v4 link records the scenario, campus preset, layer, exact replay time, student ID, camera, speed and lighting. Earlier links still open their original views.
+
 ## Library square
 
 The six-point library footprint anchors the model. The south edge runs from (6591, 7731) to (6639, 7725) in the local map coordinates. [An entrance photograph](https://commons.wikimedia.org/wiki/File:LNU_University_Library.JPG) and [a winter view of the corner](https://commons.wikimedia.org/wiki/File:LNU_Library_-_winter.jpg) informed the dark façade, glazing, white roof fins and canopy. The project includes no photographic textures. Heights, spacing, roof details, furniture, landscape and colours are artistic estimates. Daylight, low sun and overcast are illustrative light settings. They do not measure actual sun position or weather.

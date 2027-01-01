@@ -152,7 +152,7 @@ export function createInterior(canvas, onSelect) {
     }
     box(x + 6, y + 32, 9, 15, 2, 11, color, color, color);
   }
-  function room(a, index, wide) {
+  function room(a, index, wide, focus) {
     const { kind, states } = a;
     const tint = colors[kind];
     box(0, 0, -10, 276, 138, 10, "#eeeae1", "#b2b6b5", "#9fa8aa");
@@ -175,12 +175,43 @@ export function createInterior(canvas, onSelect) {
       }
     if (index % 2 === 0) plant(10, 110);
     if (wide) plant(251, 114);
+    if (focus?.name === a.name) {
+      const col = focus.seat % count,
+        row = Math.floor(focus.seat / count);
+      const [x, y] = project(24 + ((col + 0.5) * 229) / count, 61 + row * 49, 19);
+      ctx.beginPath();
+      ctx.arc(x, y - 3, 16, 0, Math.PI * 2);
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = "#202d37";
+      ctx.stroke();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#ffcf4d";
+      ctx.stroke();
+      const label = "#" + focus.id;
+      ctx.font = "bold 13px Arial";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#202d37";
+      ctx.fillRect(x - 21, y - 44, 42, 21);
+      ctx.fillStyle = "white";
+      ctx.fillText(label, x, y - 29);
+    }
   }
-  function draw(building, level, capacity, taken) {
+  function draw(building, level, capacity, taken, focus) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     const dpr = Math.min(devicePixelRatio || 1, 2);
-    const id = [w, h, dpr, building, level, capacity, taken].join("/");
+    const id = [
+      w,
+      h,
+      dpr,
+      building,
+      level,
+      capacity,
+      taken,
+      focus?.id,
+      focus?.name,
+      focus?.seat,
+    ].join("/");
     if (!w || !h || id === key) return;
     key = id;
     hits = [];
@@ -190,8 +221,14 @@ export function createInterior(canvas, onSelect) {
     ctx.fillStyle = "#f3f5f5";
     ctx.fillRect(0, 0, w, h);
     const floors = seating(building, capacity, taken);
-    const items = level === "all" ? floors : [floors[Number(level)]];
     const narrow = w < 665;
+    const floor = floors[Number(level)];
+    // Use the entire width for the selected room on small screens.
+    const single = !onSelect && narrow && level !== "all";
+    const items =
+      level === "all"
+        ? floors
+        : [single ? [floor.find((a) => a.name === focus?.name) ?? floor[0]] : floor];
     const gap = h / items.length;
     const first = (h - gap * items.length) / 2;
     const accessible = [];
@@ -214,7 +251,7 @@ export function createInterior(canvas, onSelect) {
       for (let side = 0; side < pair.length; side++) {
         ctx.save();
         ctx.translate(side * 294, side * 21);
-        room(pair[side], n + side, level !== "all");
+        room(pair[side], n + (single ? floor.indexOf(pair[side]) : side), level !== "all", focus);
         ctx.restore();
       }
       ctx.restore();
@@ -229,7 +266,9 @@ export function createInterior(canvas, onSelect) {
           : side
             ? x0 + 580 * scale + 12
             : x0 - 80 * scale - 12;
-        const y = narrow ? cy - gap * 0.5 + 14 : cy + (side ? 10 : -10) * scale;
+        const y = narrow
+          ? cy - (single ? Math.min(gap * 0.5, 85 * scale + 28) : gap * 0.5) + 14
+          : cy + (side ? 10 : -10) * scale;
         ctx.textAlign = narrow ? "center" : side ? "left" : "right";
         ctx.fillStyle = "#212a2e";
         ctx.font = "bold " + (w < 470 ? 12 : 14) + "px Arial";
@@ -249,8 +288,10 @@ export function createInterior(canvas, onSelect) {
         });
       }
     }
+    if (focus) accessible.push("Student #" + focus.id + " seated in " + focus.name);
     canvas.setAttribute("aria-label", "Illustrative study areas. " + accessible.join(". "));
   }
+  if (!onSelect) return draw;
   const find = (e) =>
     hits.find(
       (r) => e.offsetX >= r.x && e.offsetX < r.x + r.w && e.offsetY >= r.y && e.offsetY < r.y + r.h,

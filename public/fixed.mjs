@@ -1,6 +1,6 @@
 // Fixed-camera alternative for browsers without WebGL 2. Only the empty
 // architecture is baked. Walkers and counts come from the current replay.
-import { onSquare, student } from "./walkers.mjs";
+import { walkingGroup, student } from "./walkers.mjs";
 
 export function fitBackdrop(w, h, aspect) {
   const width = Math.max(w, h * aspect);
@@ -28,8 +28,8 @@ function silhouette(points) {
   return side(points).concat(side(points.reverse()));
 }
 
-export function paintFigures(ctx, cam, z, people, routes, time, w, h) {
-  const group = onSquare(people, routes, time);
+export function paintFigures(ctx, cam, z, people, routes, time, w, h, eye) {
+  const group = walkingGroup(people, routes, time, eye);
   const depth = ({ x, y }) => cam.si * x + cam.co * y;
   group.sort((a, b) => depth(a) - depth(b));
   const paint = (points, color) => {
@@ -41,7 +41,15 @@ export function paintFigures(ctx, cam, z, people, routes, time, w, h) {
   };
   for (const person of group) {
     const [x, y] = cam.project(person.x, person.y);
-    if (!Number.isFinite(x) || x < -100 || x > w + 100 || y < 0 || y > h + 430) continue;
+    if (
+      eye?.hidden(person.x, person.y, x) ||
+      !Number.isFinite(x) ||
+      x < -100 ||
+      x > w + 100 ||
+      y < 0 ||
+      y > h + 430
+    )
+      continue;
     const sections = [],
       shadow = [];
     const project = (p) => cam.project(...p);

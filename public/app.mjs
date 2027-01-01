@@ -1,3 +1,6 @@
+import { forecaster, inputs, forecastAt, step } from "./forecast.mjs";
+import { createInterior, layouts } from "./interior.mjs";
+import { createChart, stamp } from "./outlook.mjs";
 import { setupMap } from "./map.mjs";
 import {
   starts,
@@ -26,6 +29,171 @@ const examples = [
   "Låt 80 studenter gå från hus M.",
   "أغلق المكتبة ووزّع 60 طالباً على المباني المتاحة.",
 ];
+const modelText = `<h3>How fast will the seats fill?</h3>
+<p>At noon, before replay, the model knows only each starting building and recommendation, the starting seats and the total number following advice. It never uses the students’ eventual choices, walking times or arrival order.</p>
+<p>The model learns from 4,096 synthetic walks. For each route, it draws times from the 128 closest walks by distance. Each of 256 replays samples who follows advice and how long each walk takes. Everyone else goes to the nearest open building.</p>
+<p>Every five seconds the blue line gives the median number of newly occupied seats. The band spans the 10th to 90th percentiles. Full is the fraction of these replays with no free seats. The green line reveals the selected simulation as time passes.</p>
+<p>These forecasts describe a simulated world. Training and evaluation share assumptions about speed and departure. No live data or measured forecast performance at Linnaeus University is available.</p>`;
+const roomText = `<h3>Illustrative study areas</h3>
+<p>The seven library names and their study types follow the <a href="https://www.lnu.se/globalassets/dokument---gemensamma/bibliotek/pa-biblioteket/aktivitetszoner-ubvaxjo.pdf">university’s study-zone overview</a>. Silent is for individual study. Quiet allows low conversation. Social permits discussion.</p>
+<p>Each level is a schematic. Floor shapes, furniture, counts and layouts are invented. The spaces in B and G are entirely hypothetical. Select a level to enlarge it, then select it again to return.</p>
+<p>The illustrative pools hold 50, 30 and 40 places. Grey chairs were already occupied, blue chairs show new arrivals and green chairs are still free. A fixed seating order distributes arrivals for display. It does not predict where a particular person will sit.</p>`;
+let mode = "campus",
+  predict,
+  prediction,
+  drawInterior,
+  drawForecast;
+const currentBuilding = () => $("building").value;
+const levelNames = (d) => layouts[d].map((pair) => pair.map((a) => a[0]).join(" + "));
+function chooseBuilding(building, level = "all") {
+  $("building").value = building;
+  $("level").replaceChildren(
+    new Option("All levels", "all"),
+    ...levelNames(building).map((text, i) => new Option(text, String(i))),
+  );
+  $("level").value = level;
+}
+function switchView(next, building = currentBuilding(), level = $("level").value) {
+  mode = next;
+  $("viewer").dataset.mode = next;
+  for (const el of document.querySelectorAll("#modes button"))
+    el.setAttribute("aria-pressed", el.dataset.mode === next);
+  $("inside").hidden = mode !== "inside";
+  $("forecast").hidden = mode !== "forecast";
+  chooseBuilding(building, level);
+  if (run) at(t);
+}
+function showInside(d) {
+  close();
+  switchView("inside", d, "all");
+  $("viewer").scrollIntoView({ block: "nearest" });
+}
+function drawExtra() {
+  if (!run || mode === "campus") return;
+  prediction ??= predict(inputs(run, settings.policy));
+  if (mode === "forecast") {
+    drawForecast(run, plan(), prediction, t);
+    $("legend").innerHTML =
+      '<span><i class="swatch new"></i>Median</span><span><i class="swatch band"></i>10th–90th</span><span><i class="swatch"></i>Replay</span>';
+    $("tip").textContent = "Simulated · forecast every 5 s";
+  } else {
+    const d = currentBuilding(),
+      cap = run.seats[d],
+      taken = frame(plan(), t).counts[d],
+      p = forecastAt(prediction[d], t);
+    drawInterior(d, $("level").value, cap, taken);
+    $("remaining").textContent = cap
+      ? cap - taken + " of " + cap + " initial seats still free"
+      : "Closed for this simulation";
+    $("estimate").textContent = cap
+      ? "Forecast at " +
+        stamp(p.second) +
+        " · " +
+        (cap - p.median) +
+        " free (" +
+        (cap - p.high) +
+        "–" +
+        (cap - p.low) +
+        ")"
+      : "No arrivals";
+    $("legend").innerHTML = cap
+      ? '<span><i class="swatch"></i>Free</span><span><i class="swatch prior"></i>Already taken</span><span><i class="swatch new"></i>New arrival</span>'
+      : "No seats available";
+    $("tip").textContent = "Illustrative layout · simulated seats";
+  }
+}
+function initViews() {
+  predict = forecaster(routes);
+  drawInterior = createInterior($("cutaway"), (level) => {
+    $("level").value = $("level").value === level ? "all" : level;
+    drawExtra();
+  });
+  drawForecast = createChart($("chart"), (seconds) => {
+    pause();
+    at(seconds);
+  });
+  chooseBuilding("UB");
+  for (const b of document.querySelectorAll("#modes button")) {
+    b.disabled = false;
+    b.onclick = () => switchView(b.dataset.mode);
+  }
+  $("building").onchange = () => {
+    chooseBuilding(currentBuilding());
+    drawExtra();
+  };
+  $("level").onchange = drawExtra;
+  $("modelInfo").onclick = () => dialog("Forecast method", modelText);
+  $("layoutInfo").onclick = () => dialog("Study spaces", roomText);
+  const observer = new ResizeObserver(drawExtra);
+  for (const id of ["cutaway", "chart"]) observer.observe($(id));
+}
+function outlookCSV() {
+  prediction ??= predict(inputs(run, settings.policy));
+  const rows = [
+    [
+      "scenario",
+      "students",
+      "origin",
+      "load",
+      "closed",
+      "follow_percent",
+      "area",
+      "seconds_after_noon",
+      "initial_seats",
+      "low_p10",
+      "median",
+      "high_p90",
+      "probability_full",
+      "replay_taken",
+      "simulated",
+    ],
+  ];
+  for (let time = 0; time <= run.duration; time += step) {
+    const count = frame(plan(), time).counts;
+    for (const d of stops) {
+      const f = forecastAt(prediction[d], time);
+      rows.push([
+        settings.policy,
+        settings.students,
+        settings.origin,
+        settings.load,
+        settings.closed,
+        settings.follow,
+        d,
+        time,
+        run.seats[d],
+        f.low,
+        f.median,
+        f.high,
+        f.full ?? "",
+        count[d],
+        true,
+      ]);
+    }
+  }
+  download("AfterClass-forecast.csv", rows.map((r) => r.join(",")).join("\r\n"), "text/csv");
+}
+function viewImage() {
+  if (mode === "campus") return map.image();
+  drawExtra();
+  return $(mode === "inside" ? "cutaway" : "chart").toDataURL("image/png");
+}
+function caption() {
+  if (mode === "campus")
+    return $("layer").selectedOptions[0].textContent + " · © OpenStreetMap contributors";
+  if (mode === "inside")
+    return (
+      names[currentBuilding()] +
+      " · " +
+      $("level").selectedOptions[0].textContent +
+      " · " +
+      $("remaining").textContent +
+      " · " +
+      $("estimate").textContent
+    );
+  return "Seats taken · blue forecast with 10th–90th percentile range · green simulated replay";
+}
+
 const sources = `<h3>AfterClass · Växjö campus</h3>
 <p>Independent research prototype by Nabil Al-Harethi. No university affiliation is implied. Occupancy, departures and choices are simulated. No live bookings, class schedules or student records are used.</p>
 <h3>Try the experiment</h3><p>Play the timeline from noon. Each dot is a simulated student. Select a building label to inspect the group or highlight its paths. The map shows seats taken so far out of starting vacancies. Final demand shows everyone sent there. Orange means someone misses a seat.</p>
@@ -34,6 +202,7 @@ const sources = `<h3>AfterClass · Växjö campus</h3>
 <p>Most free seats sends everyone to the largest open pool. Nearest building uses each person's shortest walk. Coordinated matches students to slots to minimize total walking distance. If there are too few seats the extra students walk to their nearest open area. A suggestion never reserves a seat.</p>
 <p>Everyone who ignores the suggestion goes to the nearest open building. Seats go to the first arrivals. No one leaves or tries again. Walking speeds vary between 60 and 90 m/min, with departures in the first 45 seconds. The same seeded group is used in each comparison.</p>
 <p>Hypothetical free seats in the library, B and G respectively are 50/30/40 on quiet days, 35/21/28 on typical days and 20/12/16 in exam week. Closing a destination removes its capacity. All seats are modeled as interchangeable.</p>
+${roomText}${modelText}
 <h3>Data and limits</h3>
 <p><a href="https://www.lnu.se/en/student/during-your-studies/bookable-work-places/">Linnaeus University study spaces</a> · <a href="https://www.lnu.se/en/library/about-the-library/study-environment/">Library study zones</a>. Consult university services for actual spaces and booking rules.</p>
 <p>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, January 2027, <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>. <a href="campus.bin" download>Download the derived database</a>. The paths are shortest outdoor walks between approximate meeting points. Building details, heights and trees are illustrative. No indoor or accessibility routing.</p>
@@ -120,13 +289,14 @@ function pause() {
 }
 function at(seconds) {
   t = Math.min(run.duration, Math.max(0, seconds));
-  map.setTime(t);
+  if (mode === "campus") map.setTime(t);
   $("time").value = Math.floor(t);
-  $("clock").value =
-    "12:" +
-    String(Math.floor(t / 60)).padStart(2, "0") +
-    ":" +
-    String(Math.floor(t % 60)).padStart(2, "0");
+  $("clock").value = stamp(t);
+  if (mode !== "campus") {
+    drawExtra();
+    if (!raf) pause();
+    return;
+  }
   const r = frame(plan(), t);
   const stat = (c, n, label) => `<span><i class="swatch ${c}"></i>${n} ${label}</span>`;
   const layer = $("layer").value;
@@ -165,6 +335,7 @@ function change(q, redraw = true, seconds = t) {
   pause();
   stop();
   settings = q;
+  prediction = null;
   run = compare(routes, q);
   if (redraw) drawForm($("settings"), q, (v) => change(v, false));
   const r = plan();
@@ -221,7 +392,7 @@ function rank() {
         true,
         0,
       );
-      map.go("campus");
+      if (mode === "campus") map.go("campus");
       $("viewer").scrollIntoView({ block: "nearest" });
       if (!matchMedia("(prefers-reduced-motion: reduce)").matches) play();
     };
@@ -241,16 +412,21 @@ function inspect(key) {
     `<p>${policies[settings.policy]} · ${people.length} simulated students${byOrigin ? " from " + key : key ? " sent here" : ""}. Seats are starting vacancies for the whole group.</p><table><thead><tr><th>Area</th><th>Seats</th><th>Sent</th><th>Seated</th><th>Missed</th></tr></thead><tbody>${rows.join("")}</tbody></table><p class="small">Select an area to isolate its routes. Tap empty map space to restore all routes.</p>`,
     key
       ? [
+          ...(stops.includes(key) ? [["Go inside", () => showInside(key)]] : []),
           ["All areas", () => inspect()],
           ["Show routes", () => focus(key)],
         ]
-      : [["Close", close]],
+      : [
+          ["Go inside", () => showInside(currentBuilding())],
+          ["Close", close],
+        ],
   );
   for (const b of $("body").querySelectorAll("[data-area]"))
     b.onclick = () => focus(b.dataset.area);
 }
 function focus(key) {
   close();
+  switchView("campus");
   $("layer").value = "routes";
   map.go("campus");
   map.highlight(key);
@@ -347,12 +523,13 @@ function download(name, content, type) {
 function save() {
   const url = new URL(location.pathname, location.origin);
   url.hash =
-    "v1/" +
+    (mode === "campus" ? "v1/" : "v2/") +
     [
       ...Object.keys(defaults).map((k) => settings[k]),
       $("view").value,
       $("layer").value,
       Math.floor(t),
+      ...(mode === "campus" ? [] : [mode, currentBuilding(), $("level").value]),
     ]
       .map(encodeURIComponent)
       .join("/");
@@ -409,7 +586,7 @@ function save() {
  <style>body{max-width:920px;margin:12px auto;padding:10px;font:15px/1.5 system-ui;color:#172125}h1{font-size:21px}img{width:100%;margin-top:12px}table{border-collapse:collapse;width:100%}td,th{padding:5px;text-align:right;border-bottom:1px solid #ccc}th:first-child,td:first-child{text-align:left}</style>
  <h1>AfterClass · Växjö campus simulation</h1><p>${params}</p>
  <table><tr><th>Plan</th><th>Seated</th><th>Missed</th><th>Mean walk</th></tr>${rows}</table>
- <img src="${map.image()}" alt="View of the simulated campus"><p>${$("clock").value} · ${$("layer").selectedOptions[0].textContent} · © OpenStreetMap contributors</p>
+ <img src="${viewImage()}" alt="AfterClass simulation view"><p>${$("clock").value} · ${caption()}</p>
  ${sources.replace(/<a href="campus.bin".*?<\/a>\./, "")}</html>`,
       "text/html",
     );
@@ -419,6 +596,7 @@ function save() {
     '<p>Share the settings, time and location preset. The written request and manual camera adjustments stay private.</p><input id="url" aria-label="Share link" readonly><button id="copy" class="link">Copy link</button>',
     [
       ["Plans (CSV)", csv],
+      ["Forecast data", outlookCSV],
       ["Report (HTML)", report],
     ],
   );
@@ -434,6 +612,7 @@ function save() {
   };
 }
 function reset() {
+  switchView("campus", "UB", "all");
   $("prompt").value = examples[(example = 0)];
   $("layer").value = "routes";
   $("speed").value = "15";
@@ -455,18 +634,24 @@ function restore() {
     };
     const exists = (id, v) => [...$(id).options].some((o) => o.value === v);
     if (
-      version === "v1" &&
-      !extra.length &&
+      ((version === "v1" && !extra.length) ||
+        (version === "v2" &&
+          extra.length === 3 &&
+          ["inside", "forecast"].includes(extra[0]) &&
+          stops.includes(extra[1]) &&
+          ["all", ...layouts[extra[1]].map((_, i) => String(i))].includes(extra[2]))) &&
       valid(q) &&
       exists("view", view) &&
       exists("layer", layer) &&
       /^\d{1,4}$/.test(time)
     ) {
       $("layer").value = layer;
+      switchView("campus", "UB", "all");
       restoring = true;
       change(q, true, +time);
       restoring = false;
       map.go(view);
+      if (extra.length) switchView(...extra);
       return;
     }
   } catch {}
@@ -497,6 +682,7 @@ async function start() {
   routes = network(data);
   for (const id of buttons) $(id).disabled = false;
   map = setupMap(data, routes, inspect);
+  initViews();
   $("time").oninput = () => {
     pause();
     at(+$("time").value);

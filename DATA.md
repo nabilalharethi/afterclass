@@ -18,6 +18,34 @@ The shared strategy picks the largest open pool once. The nearest strategy minim
 
 The map counts current arrivals in Student routes mode. Final demand shows all students sent to each building compared with its original vacancies. The sidebar always compares final outcomes. Simulation results are conditional on this one cohort. A single run does not estimate a population effect.
 
+## Interiors and forecasts
+
+The [Växjö library study-zone diagram](https://www.lnu.se/globalassets/dokument---gemensamma/bibliotek/pa-biblioteket/aktivitetszoner-ubvaxjo.pdf) supplies seven zone names and their study types. Lugnet is silent. Balkongen, Paradiset, Magasinet and Underlandet are quiet. Torget and Entrén are social areas. The cutaways, desk counts and furniture are illustrative. All room names and layouts in B and G are hypothetical. The diagram is unsuitable for navigation.
+
+Each destination starts with an illustrative desk pool of 50, 30 or 40 places. A fixed shuffle sets the order that desks are filled. Reducing the initial supply marks desks as occupied before the simulation starts. Arrivals fill the remaining desks. Rewinding restores their earlier states exactly. Predictions refer to the whole building, even when viewing a single level.
+
+At noon the model knows initial vacancies, the number following advice and each origin and recommendation. It excludes realized destinations, individual adoption, arrival order and travel times. The user can set the adoption rate. It is an assumption, not a learned estimate.
+
+1. With seed 730425, generate 4,096 independent synthetic route lengths from 20 to 400 m, walking speeds from 60 to 90 m/min and departure delays from 0 to 45 seconds. All three are uniform. Retain the total time from noon to arrival.
+2. For each mapped walk, find the 128 training examples closest in distance. The model samples from these times. No student observations were used.
+3. With seed 834729, draw 256 possible outcomes. Each time, randomly choose the specified number of followers without replacement. Others try the nearest available building. Draw a time per student and count arrivals in five-second steps, capped at initial vacancies. The replay has a separate seed. Under partial adoption the replay also uses its shuffle to break assignment ties, so exchangeability is an approximation.
+4. Report the nearest-rank 10th, 50th and 90th percentiles and the fraction of trials in which a building is full. A closed building has no such probability. The API covers a fixed 450 seconds. The chart and CSV stop at the end of the simulation. The green trace shows the replay up to the selected time. The forecast remains fixed.
+
+## Testing the forecast
+
+Run `node scripts/validate.mjs` to reproduce the following synthetic benchmark. For each adoption rate, 36 cohorts cross four group sizes (48, 96, 144, 192), three starting vacancy levels and three seeds per combination. The five origins are mixed and all sites are open. Cohort seeds are 292913 + 2029 × i, for i from 0 to 35. The same cohorts are reused across policies and adoption rates. Each rate covers 108 plans × 3 destinations × 10 timestamps, every 30 seconds from 30 to 300 seconds.
+
+The baseline uses 75 m/min plus a 22.5-second delay. It blends the counts arriving under advice and nearest-building choices according to the given adoption rate, rounds and caps them at available seats. MAE is the mean absolute difference from the replay in newly occupied seats. Coverage is the share of replay values in the inclusive 10th–90th percentile interval.
+
+| Following advice | Time points | Observations | Forecast MAE | Fixed-speed MAE | Coverage |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 100% | All | 3,240 | 0.26 | 0.98 | 97.8% |
+| 100% | While filling | 701 | 1.14 | 4.19 | 90.3% |
+| 50% | All | 3,240 | 0.53 | 1.27 | 96.5% |
+| 50% | While filling | 792 | 1.41 | 4.32 | 89.4% |
+
+Many observations are easy to predict because nobody has arrived or all eventual arrivals are already seated. “While filling” selects only times after the first seat is taken and before the last successful arrival at that building. This is a retrospective diagnostic. The model never receives this selection. Repeated observations of a plan are correlated. The training sample and separate evaluation cohorts share assumptions about speed and departure. This measures performance within the simulator only.
+
 ## Local API
 
 Start the local server with Node 24. POST a complete scenario to the loopback endpoint.
@@ -28,7 +56,7 @@ curl -H 'Origin: http://127.0.0.1:4173' -H 'Content-Type: application/json' \
   http://127.0.0.1:4173/api/simulate
 ```
 
-The response includes the replay duration in seconds, number of followers, starting seats, and aggregate results for all three plans. The hosted portfolio computes these locally in the browser.
+The response includes the replay duration in seconds, number of followers, starting seats, and aggregate results for all three plans. Use the same headers and body with `POST /api/forecast` to obtain the selected policy, initial seats, step in seconds, horizon, trial count and a forecast for each destination. Each point has `second`, `low`, `median`, `high` and `full`. The last is a fraction from 0 to 1, or null for a closed building. The hosted portfolio computes both results locally in the browser.
 
 ## Rebuilding the campus extract
 

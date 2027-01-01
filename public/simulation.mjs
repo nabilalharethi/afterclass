@@ -130,14 +130,13 @@ export function position(route, fraction) {
   }
   return p.at(-1).slice(0, 2);
 }
-export function compare(routes, s) {
+export function compare(routes, s, seed = 9421) {
   if (!valid(s)) throw Error("Invalid experiment");
   const seats = supply(s),
     open = stops.filter((d) => seats[d]);
   const shared = open.reduce((a, b) => (seats[a] >= seats[b] ? a : b));
   const slots = open.flatMap((d) => Array(seats[d]).fill(d));
   while (slots.length < s.students) slots.push(null);
-  let seed = 9421;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const cohort = Array.from({ length: s.students }, (_, i) => {
     const o = s.origin === "mixed" ? starts[i % starts.length] : s.origin;

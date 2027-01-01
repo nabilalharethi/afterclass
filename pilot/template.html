@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; connect-src 'none'">
+<title>AfterClass · Arrival worksheet</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:18px 22px 40px;max-width:980px;background:#f6f7f7;color:#1c292f;font:14px/1.5 system-ui,sans-serif}
+header,nav,.actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+header{padding-bottom:10px;border-bottom:1px solid #bec9ce}
+h1,h2,p{margin:0 0 10px}
+h1{font-size:20px;margin:0}h2{font-size:16px}
+main{display:grid;grid-template-columns:1.15fr 1fr;gap:24px;margin-top:18px}
+section,aside{min-width:0}
+aside>div,section{background:white;border:1px solid #d5dadd;padding:16px}
+aside>div{margin-bottom:14px}
+button,input{font:inherit;color:inherit;background:white;border:1px solid #98a6ac;border-radius:3px;padding:5px 9px}
+button{cursor:pointer}
+button:hover{background:#e8eff2}
+button.primary{color:white;background:#203d52}
+button:disabled{opacity:.55;cursor:default}
+input{display:block;width:100%;min-width:26px;padding:3px;text-align:center}
+input:read-only{background:#eff3f5;border-color:#eff3f5}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;table-layout:fixed;margin:8px 0}
+th,td{text-align:center;padding:4px 5px;border-bottom:1px solid #e0e5e6}
+th{font-weight:600}
+th:first-child{text-align:left}
+.actions{justify-content:flex-start;margin-top:11px}
+small,.note{color:#495961;font-size:13px}
+#source,#scoreline{font-weight:600;color:#116254}
+#error{color:#922b15;margin-top:8px}
+#results:focus{outline:2px solid #33586d}
+#details{font-size:12px}
+#details th:first-child{width:22%}
+#details td:nth-child(3){font-weight:600}
+#details tr.miss{background:#f8eadd}
+@media(max-width:725px){main{grid-template-columns:1fr;gap:14px}body{padding:10px}aside>div,section{padding:12px}h1{font-size:17px}}
+@media print{body{padding:0;background:white}nav,.actions,button{display:none}main{display:block}input{height:25px}section,aside>div{break-inside:avoid}#results{break-before:page}}
+</style>
+</head>
+<body>
+<header><h1>AfterClass · Arrival worksheet</h1><nav><button id="sample">Try practice data</button><button id="clear">Clear</button><button id="print">Print</button></nav></header>
+<main>
+<section>
+<h2 id="source">Manual counts · Unverified</h2>
+<p>Enter the total number who have arrived at each checkpoint since the start. Six people are expected per site. Use 0 for none. Leave missed checks blank.</p>
+<table id="counts"><thead><tr><th>Elapsed</th><th>Library</th><th>B</th><th>G</th></tr></thead><tbody></tbody></table>
+<div class="actions"><button id="analyse" class="primary">Compare counts</button><button id="save" disabled>Save CSV</button></div>
+<div role="alert" id="error"></div>
+</section>
+<aside>
+<div id="results" tabindex="-1" hidden>
+<h2 id="resultTitle"></h2>
+<p id="scoreline"></p><p id="stats"></p>
+<p class="note">Errors are mean absolute differences in people. Smaller is better. The range spans the 10th to 90th percentiles. Shaded rows fall outside that range. Missing checks are excluded.</p>
+<table id="details"><thead><tr><th>Sec / site</th><th>Count</th><th>Median</th><th>Range</th><th>Fixed</th></tr></thead><tbody></tbody></table>
+</div>
+<div>
+<h2>Proposed walking trial · Växjö</h2>
+<p>This exercise checks arrival times for 18 volunteers. It cannot establish how many seats are available or whether recommendations improve outcomes. No field results are included.</p>
+<table><thead><tr><th>Start</th><th>Library</th><th>B</th><th>G</th></tr></thead><tbody>
+<tr><th>H</th><td>3</td><td>0</td><td>3</td></tr>
+<tr><th>D</th><td>3</td><td>3</td><td>0</td></tr>
+<tr><th>M</th><td>0</td><td>3</td><td>3</td></tr>
+</tbody></table>
+<p>Before any trial, agree on permission, consent, safe routes and precise checkpoints with the host. Use the same start signal. Each group splits into two groups of three. Walkers leave within the first 45 seconds and walk at their own pace.</p>
+<p>Count participating arrivals once per person, every 30 seconds. UB means the library. Use the same route assignments throughout. Record deviations separately before drawing conclusions.</p>
+</div>
+<div><h2>How to read this test</h2>
+<p>The model uses 4,096 synthetic walks and 256 possible outcomes. The comparison assumes a 22.5-second delay and a speed of 75 metres per minute. Predictions are fixed before counts are entered.</p>
+<p>Use only aggregate counts. No names or identifiers. Calculations run on this device. The sheet sends no data and keeps no saved copy. Save a CSV before leaving. Practice data are simulated and read-only.</p></div>
+</aside>
+</main>
+<script>
+"use strict";
+const rows=<!--ROWS-->;
+<!--SCORING-->
+<!--CONTROLS-->
+</script>
+</body>
+</html>

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const dest = resolve(root, "dist");
 mkdirSync(dest, { recursive: true });
-for (const f of ["index.html", "map.css", "campus.bin"])
+for (const f of ["index.html", "map.css", "campus.bin", "pilot.html"])
   copyFileSync(resolve(root, "public", f), resolve(dest, f));
 execFileSync(
   process.argv[2] || "rolldown",

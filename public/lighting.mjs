@@ -212,6 +212,12 @@ void main(){
  }else if(kind==6.){
     vec2 metal=vec2(world.x-world.y*.125,world.y+world.x*.125);
     c*=.945+.11*grain(metal*.35)-.16*seam(metal*vec2(1.35,.17),vec2(.028,.009));
+ }else if(kind==9. || kind==10.){
+   vec2 threads=uv*vec2(128.,67.);
+   float weave=grain(threads)-.5;
+   float crease=sin(uv.y*23.+sin(uv.x*12.56+uv.y)*2.1);
+   c*=kind==10.?1.09+.44*(grain(threads*vec2(.75,.15))-.5):1.+.18*weave+.035*crease;
+   c+=.055*pow(1.-clamp(dot(normal,view),0.,1.),3.);
  }else c*=.965+.07*grain(world.xy+world.z);
  if(kind==8.) {
    float dist=length(vec2((uv.x-.39)*1.57,uv.y*4.45));

@@ -1,6 +1,6 @@
 import { stops, names } from "./simulation.mjs";
 import { studyRoom, roomNames, approach, clamp, stepCamera, depth } from "./rooms.mjs";
-import { materials } from "./materials.mjs";
+import { materials, loadSurfaces, surfacesLoaded } from "./materials.mjs";
 import { roomScene } from "./roomscene.mjs";
 import { roomRenderer } from "./raster.mjs";
 
@@ -50,6 +50,9 @@ export function createRoomView(redraw) {
   const canvas = $("roomWorld"),
     zone = $("zone"),
     light = $("roomLight");
+  let requested = surfacesLoaded(),
+    opposite = false,
+    target = 0;
   let render,
     room,
     cam,
@@ -83,6 +86,14 @@ export function createRoomView(redraw) {
   }
   function update(plan, t) {
     const [d, n] = zone.value.split("/");
+    if (!requested) {
+      requested = true;
+      if (!surfacesLoaded())
+        loadSurfaces().then(() => {
+          materialKey = sceneKey = null;
+          if (active) redraw();
+        });
+    }
     const next = studyRoom(plan, d, +n, t);
     if (follow > plan.people.length) follow = 0;
     const key = [d, n, light.value].join("/");
@@ -94,12 +105,22 @@ export function createRoomView(redraw) {
     const focus = next.desks.findIndex((p) => p.id === follow);
     if (!cam || changed) {
       selected = focus;
-      cam = approach(next, focus);
+      opposite = opposite && focus >= 0;
+      cam = approach(next, focus, opposite);
     } else if (follow) selected = focus;
     else if (next.desks[selected]?.state !== "open") selected = -1;
     room = next;
-    const token = [key, selected, ...room.desks.map((p) => p.id ?? p.state)].join("/");
+    const token = [key, selected, follow, ...room.desks.map((p) => p.id ?? p.state)].join("/");
     if (token === sceneKey && active) return;
+    // From the entrance, focus the most recent seated arrival in this area.
+    target =
+      focus >= 0
+        ? follow
+        : (plan.people.findLast((p) => room.desks.some((s) => s.id === p.id))?.id ?? 0);
+    $("across").hidden = !target || opposite;
+    $("across").textContent = focus >= 0 ? "Across desk" : "View #" + target;
+    $("across").title = "Look across the desk at simulated Student #" + target;
+
     active = true;
     sceneKey = token;
     scene = roomScene(room, textures, light.value, selected);
@@ -111,7 +132,9 @@ export function createRoomView(redraw) {
     $("findSeat").hidden = focus < 0 && !room.free;
     $("findSeat").textContent =
       focus >= 0
-        ? "Find #" + follow
+        ? opposite
+          ? "Chair side"
+          : "Find #" + follow
         : selected < 0 || room.free < 2
           ? "Find free desk"
           : "Next free desk";
@@ -140,11 +163,12 @@ export function createRoomView(redraw) {
     stop();
     active = false;
   }
-  function enter(d, index, student = 0, lighting = "day") {
+  function enter(d, index, student = 0, lighting = "day", across = false) {
     leave();
     zone.value = d + "/" + index;
     light.value = lighting;
     follow = student;
+    opposite = across;
     cam = null;
   }
   function move(now) {
@@ -220,12 +244,25 @@ export function createRoomView(redraw) {
       }
     };
   }
+  $("across").onclick = () => {
+    if (!target) return;
+    follow = target;
+    opposite = true;
+    cam = null;
+    sceneKey = null;
+    redraw();
+    canvas.focus({ preventScroll: true });
+  };
   $("entrance").onclick = () => {
+    opposite = false;
+    $("across").hidden = !target;
+    if (follow && selected >= 0) $("findSeat").textContent = "Find #" + follow;
     cam = approach(room);
     paint();
     canvas.focus({ preventScroll: true });
   };
   $("findSeat").onclick = () => {
+    opposite = false;
     if (!room.desks.some((p) => p.id === follow)) {
       follow = 0;
       for (let j = 1; j <= room.desks.length; j++) {
@@ -242,18 +279,21 @@ export function createRoomView(redraw) {
     canvas.focus({ preventScroll: true });
   };
   zone.onchange = () => {
+    opposite = false;
     follow = 0;
     cam = null;
     redraw();
   };
   light.onchange = redraw;
   new ResizeObserver(() => paint()).observe(canvas);
+  const across = () => opposite && selected >= 0 && follow > 0;
   return {
     enter,
     leave,
     update,
     stop,
-    params: () => [...zone.value.split("/"), light.value, follow],
+    across,
+    params: () => [...zone.value.split("/"), light.value, follow, ...(across() ? ["across"] : [])],
     capture() {
       paint();
       return canvas.toDataURL("image/jpeg", 0.92);

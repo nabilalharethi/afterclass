@@ -52,10 +52,18 @@ export function canStand(room, x, y) {
     !room.obstacles.some(([l, b, u, t]) => x > l - r && x < u + r && y > b - r && y < t + r)
   );
 }
-export function approach(room, seat = -1) {
+export function approach(room, seat = -1, across = false) {
   if (seat < 0) return { x: room.half - 1.18, y: 0.58, yaw: -0.76, pitch: -0.13 };
   const { x, y } = room.desks[seat];
   const side = Math.sign(x) || 1;
+  if (across)
+    return {
+      x: x - side * 0.64,
+      y: y + 0.79,
+      yaw: Math.PI - side * 0.433,
+      pitch: -0.384,
+      lens: 1.56,
+    };
   return { x: x - side * 0.86, y: y - 2.56, yaw: side * 0.427, pitch: -0.32 };
 }
 export function stepCamera(room, cam, right, forward) {

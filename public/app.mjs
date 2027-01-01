@@ -1,3 +1,4 @@
+import { loadSurfaces } from "./materials.mjs";
 import { createRoomView } from "./roomview.mjs";
 import { roomNames } from "./rooms.mjs";
 import { journeys, progress, equivalentTime, explanation } from "./journey.mjs";
@@ -42,8 +43,8 @@ const modelText = `<h3>How fast will the seats fill?</h3>
 <p>These forecasts describe a simulated world. Training and evaluation share assumptions about speed and departure. No live data or measured forecast performance at Linnaeus University is available.</p>`;
 const walkText = `<h3>Walk through a study area</h3>
 <p>Drag to look around. With the room focused, use W and S to walk, A and D to move sideways, or the arrow keys to walk and turn. On touchscreens, hold the arrows. Entrance restores the starting view. Use the room menu to change areas.</p>
-<p>The small plan shows your position. Green chairs are available. Blue chairs show arrivals and grey chairs were already occupied. Gold marks the selected desk. Find free desk moves the camera to an open desk without reserving it. Entering from a seated student's arrival shows their illustrative desk. Playback changes occupancy. Walking inside never changes the clock or the simulation.</p>
-<p>The rooms, lighting and views through the windows are illustrative. This is not a map for indoor navigation.</p>`;
+<p>The small plan shows your position. Green chairs are available. Blue chairs show arrivals and grey chairs were already occupied. Gold marks the selected desk. Find free desk moves the camera to an open desk without reserving it. Entering from a seated student's arrival shows their illustrative desk. View a numbered arrival or choose Across desk to face a seated student. Chair side brings you back. Playback changes occupancy. Walking inside never changes the clock or the simulation.</p>
+<p>The rooms, lighting and views through the windows are illustrative. The face textures depict fictional adults and repeat across the simulation. This is not a map for indoor navigation.</p>`;
 const roomText = `<h3>Illustrative study areas</h3>
 <p>The seven library names and their study types follow the <a href="https://www.lnu.se/globalassets/dokument---gemensamma/bibliotek/pa-biblioteket/aktivitetszoner-ubvaxjo.pdf">university’s study-zone overview</a>. Silent is for individual study. Quiet allows low conversation. Social permits discussion.</p>
 <p>Each level is a schematic. Floor shapes, furniture, counts and layouts are invented. The spaces in B and G are entirely hypothetical. Select a level to enlarge it, then select it again to return.</p>
@@ -214,9 +215,15 @@ function chooseBuilding(building, level = "all") {
   );
   $("level").value = level;
 }
-function visit(d, index = 0, id = 0, light = $("light").value === "warm" ? "warm" : "day") {
+function visit(
+  d,
+  index = 0,
+  id = 0,
+  light = $("light").value === "warm" ? "warm" : "day",
+  across = false,
+) {
   pause();
-  roomView.enter(d, index, id, light);
+  roomView.enter(d, index, id, light, across);
   switchView("room", d, "all");
   $("roomWorld").focus({ preventScroll: true });
   $("viewer").scrollIntoView({ block: "nearest" });
@@ -794,7 +801,15 @@ function download(name, content, type) {
 function save() {
   const url = new URL(location.pathname, location.origin);
   url.hash =
-    (mode === "room" ? "v5/" : mode === "journey" ? "v4/" : mode === "campus" ? "v3/" : "v2/") +
+    (mode === "room"
+      ? roomView.across()
+        ? "v6/"
+        : "v5/"
+      : mode === "journey"
+        ? "v4/"
+        : mode === "campus"
+          ? "v3/"
+          : "v2/") +
     [
       ...Object.keys(defaults).map((k) => settings[k]),
       $("view").value,
@@ -915,8 +930,8 @@ function restore() {
     const exists = (id, v) => [...$(id).options].some((o) => o.value === v);
     if (
       ((version === "v1" && !extra.length) ||
-        (version === "v5" &&
-          extra.length === 4 &&
+        (((version === "v5" && extra.length === 4) ||
+          (version === "v6" && extra.length === 5 && extra[4] === "across" && +extra[3] > 0)) &&
           stops.includes(extra[0]) &&
           /^\d$/.test(extra[1]) &&
           +extra[1] < roomNames(extra[0]).length &&
@@ -942,7 +957,10 @@ function restore() {
       valid(q) &&
       exists("view", view) &&
       exists("layer", layer) &&
-      (version === "v4" || version === "v5" ? /^\d{1,4}(?:\.\d{1,20})?$/ : /^\d{1,4}$/).test(time)
+      (version === "v4" || version === "v5" || version === "v6"
+        ? /^\d{1,4}(?:\.\d{1,20})?$/
+        : /^\d{1,4}$/
+      ).test(time)
     ) {
       $("layer").value = layer;
       $("light").value = version === "v3" ? extra[0] : "day";
@@ -952,7 +970,8 @@ function restore() {
       change(q, true, +time);
       restoring = false;
       map.go(view);
-      if (version === "v5") visit(extra[0], +extra[1], +extra[3], extra[2]);
+      if (version === "v5" || version === "v6")
+        visit(extra[0], +extra[1], +extra[3], extra[2], version === "v6");
       else if (version === "v4") {
         studentId = +extra[0];
         $("perspective").value = extra[1];
@@ -986,6 +1005,7 @@ async function start() {
     "flat",
   ];
   for (const id of buttons) $(id).disabled = true;
+  const preview = /^#v[56]\//.test(location.hash) ? loadSurfaces() : null;
   const res = await fetch("campus.bin");
   if (!res.ok) throw Error("Missing campus data");
   const data = await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).json();
@@ -1022,6 +1042,7 @@ async function start() {
     map.highlight(null);
     at(t);
   });
+  if (preview) await Promise.race([preview, new Promise((r) => setTimeout(r, 1500))]);
   window.addEventListener("hashchange", restore);
   restore();
   $("loading").hidden = true;

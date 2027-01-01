@@ -1,5 +1,56 @@
+import { illumination } from "./daylight.mjs";
 import { student } from "./walkers.mjs";
 import { depth as D, ceiling as H } from "./rooms.mjs";
+
+// Weld only matching points of the same material for smooth character normals.
+// Keep one local mesh per occupant until this room's textures are released.
+const models = new WeakMap();
+function figure(m, id) {
+  let group = models.get(m);
+  if (!group) models.set(m, (group = new Map()));
+  if (group.has(id)) return group.get(id);
+  const buffer = [],
+    ids = [],
+    points = new Map();
+  student(
+    (a, b, c, color, lit, u = 0, v = 0, tex = 0) => {
+      const key = [a, b, c].map((x) => Math.round(x * 100000)).join(",") + ":" + tex;
+      if (!points.has(key)) points.set(key, [0, 0, 0]);
+      ids.push(points.get(key));
+      buffer.push(a, b, c, color, lit, u, v, tex);
+    },
+    { x: 0, y: 0, id, angle: Math.PI / 2, seated: true },
+    () => 0,
+    undefined,
+    null,
+    m,
+  );
+  const raw = new Float32Array(buffer);
+  for (let i = 0; i < raw.length; i += 24) {
+    const ux = raw[i + 8] - raw[i],
+      uy = raw[i + 9] - raw[i + 1],
+      uz = raw[i + 10] - raw[i + 2];
+    const vx = raw[i + 16] - raw[i],
+      vy = raw[i + 17] - raw[i + 1],
+      vz = raw[i + 18] - raw[i + 2];
+    const a = uy * vz - uz * vy,
+      b = uz * vx - ux * vz,
+      c = ux * vy - uy * vx;
+    for (let j = i / 8; j < i / 8 + 3; j++) {
+      ids[j][0] += a;
+      ids[j][1] += b;
+      ids[j][2] += c;
+    }
+  }
+  for (const n of points.values()) {
+    const s = Math.hypot(...n) || 1;
+    for (let k = 0; k < 3; k++) n[k] /= s;
+  }
+  const normals = new Float32Array(ids.length * 3);
+  for (let i = 0; i < ids.length; i++) normals.set(ids[i], i * 3);
+  group.set(id, { raw, normals });
+  return group.get(id);
+}
 
 // Local metres. +Y looks out through the windows and Z is up.
 // A scene changes only when a desk, room or light changes.
@@ -8,23 +59,34 @@ export function roomScene(room, m, light, selected = -1) {
     W = 2 * half,
     night = light === "evening",
     warm = light === "warm";
-  const tint = night ? [1, 0.865, 0.725] : warm ? [1.06, 0.94, 0.81] : [0.97, 0.985, 1.015];
+  const tint = night ? [1, 0.865, 0.725] : warm ? [1.02, 0.985, 0.944] : [0.97, 0.985, 1.015];
   const white = 0xffffff,
     metal = 0x465059,
     oak = 0xfef5e7;
-  const data = [];
+  let data = new Float32Array(9 * 8192),
+    cursor = 0;
+  const smooth = [];
   function vertex(x, y, z, color, b, u = 0, v = 0, tex = 0, glow = false) {
     const value = glow
       ? b
       : b *
-        (night ? 0.72 + 0.15 * Math.cos((y - 3.18) * 1.83) : 0.78 + (0.22 * y) / D + 0.035 * z) *
+        (night ? 0.92 + 0.11 * Math.cos((y - 3.18) * 1.83) : 0.93 + (0.15 * y) / D + 0.025 * z) *
         (z > 3.38 ? 0.87 : 1);
-    data.push(x, y, z);
+    if (cursor + 9 > data.length) {
+      const large = new Float32Array(data.length * 2);
+      large.set(data);
+      data = large;
+    }
+    data[cursor++] = x;
+    data[cursor++] = y;
+    data[cursor++] = z;
     for (let k = 0; k < 3; k++) {
       const channel = (color >> (16 - k * 8)) & 255;
-      data.push((channel / 255) * value * (glow ? 1 : tint[k]));
+      data[cursor++] = (channel / 255) * value * (glow ? 1 : tint[k]);
     }
-    data.push(u, v, tex);
+    data[cursor++] = u;
+    data[cursor++] = v;
+    data[cursor++] = tex;
   }
   function panel(a, b, c, d, col, tex = 0, brightness = 1, rx = 1, ry = 1, glow = false) {
     for (const [p, u, v] of [
@@ -47,6 +109,8 @@ export function roomScene(room, m, light, selected = -1) {
     panel([x, y, z], [x + w, y, z], [x + w, y + d, z], [x, y + d, z], col, tex, lit, rx, ry, glow);
   }
   function box(x, y, z, w, d, h, col, tex = 0, lit = 1) {
+    if (!tex && (col === metal || col === 0x535a5c || col === 0x808689 || col === 0x59666a))
+      tex = m.metal;
     flat(x, y, z + h, w, d, col, tex, lit * 1.08);
     flat(x, y, z, w, d, col, tex, lit * 0.63);
     face(x, y, z, w, h, col, tex, lit * 0.81);
@@ -73,7 +137,7 @@ export function roomScene(room, m, light, selected = -1) {
   face(half, 0, 0, -W, H, white, m.wall);
   face(-half, D, 0, W, 0.52, white, m.wall);
   face(-half, D, 3.04, W, H - 3.04, white, m.wall);
-  face(-half - 20, D + 8, -7, W + 40, 19, white, m.sky, night ? 0.87 : 1.04, true);
+  face(-half - 20, D + 8, -7, W + 40, 19, white, m.sky, night ? 0.99 : 1.14, true);
   // Side returns keep oblique views through the glass enclosed.
   side(-half - 20, D, -7, 8, 19, white, m.sky);
   side(half + 20, D + 8, -7, -8, 19, white, m.sky);
@@ -114,7 +178,17 @@ export function roomScene(room, m, light, selected = -1) {
     box(-half, y, 0, 0.375, 1.5, 2.35, oak, m.oak);
     if (i === 1 || i === 3) side(-half + 0.008, y + 0.2, 2.56, 1.17, 0.515, white, m.sign, 0.97);
     for (const z of [0.13, 1.216]) {
-      side(-half + 0.384, y + 0.046, z, 1.41, 1.063, white, m.books, 1.12);
+      const reverse = (i % 2 === 0) !== z > 1;
+      side(
+        -half + 0.384,
+        y + 0.046 + (reverse ? 1.41 : 0),
+        z,
+        reverse ? -1.41 : 1.41,
+        1.063,
+        white,
+        m.books,
+        1.13,
+      );
       for (let j = 0; j < 4; j++)
         box(-half + 0.376, y, z + j * 0.266, 0.067, 1.5, 0.025, oak, m.oak);
     }
@@ -143,8 +217,8 @@ export function roomScene(room, m, light, selected = -1) {
         w = half * 0.69;
       for (const dx of [-0.42, 0.42]) box(x + dx * w, y, 2.65, 0.012, 0.014, H - 2.65, metal);
       box(x - w / 2, y - 0.055, 2.59, w, 0.135, 0.091, 0x434d52);
-      flat(x - w / 2 + 0.03, y - 0.049, 2.588, w - 0.06, 0.124, 0xfff0cf, 0, 1, 1, 1, true);
-      face(x - w / 2 + 0.03, y - 0.056, 2.59, w - 0.06, 0.027, 0xfff6df, 0, 1, true);
+      flat(x - w / 2 + 0.03, y - 0.049, 2.588, w - 0.06, 0.124, 0xfff0cf, m.lamp, 1, 1, 1, true);
+      face(x - w / 2 + 0.03, y - 0.056, 2.59, w - 0.06, 0.027, 0xfff6df, m.lamp, 1, true);
     }
   }
   function plant(x, y) {
@@ -249,20 +323,31 @@ export function roomScene(room, m, light, selected = -1) {
     box(x - 0.232, cy - 0.228, 0.414, 0.464, 0.456, 0.063, color, m.felt);
     backrest(x, cy, color);
     if (occupied) {
-      student(
-        (a, b, c, col, lit) => {
-          const shade =
-            0.81 +
-            0.32 * Math.min(1, c) +
-            0.27 * Math.max(-0.55, Math.min(0.8, (b - cy - 0.104) * 4 + (a - x) * 1.32));
-          vertex(a, b, c, col, lit * shade);
-        },
-        { x, y: cy, id: id ?? i + 224, angle: Math.PI / 2, seated: true },
-        () => 0,
-      );
+      const { raw, normals } = figure(m, id ?? i + 224);
+      smooth.push([cursor / 3, normals]);
+      for (let j = 0; j < raw.length; j += 8) {
+        const tex = raw[j + 7],
+          z = raw[j + 2];
+        const shade = tex === m.knit ? 1.12 : tex === m.hair ? 1.08 : 0.92;
+        vertex(
+          x + raw[j],
+          cy + raw[j + 1],
+          z,
+          raw[j + 3],
+          raw[j + 4] * shade * (0.77 + 0.23 * Math.min(1, z)),
+          raw[j + 5],
+          raw[j + 6],
+          tex,
+        );
+      }
       box(x - 0.189, y - 0.337, 0.761, 0.378, 0.251, 0.014, 0x808689);
       box(x - 0.16, y - 0.279, 0.776, 0.32, 0.153, 0.001, 0x41494b);
+      box(x - 0.047, y - 0.334, 0.776, 0.094, 0.051, 0.001, 0x939d9e);
       box(x - 0.189, y - 0.083, 0.773, 0.378, 0.019, 0.248, 0x2d3539);
+      // Two seams and a hinge along the aluminium display casing.
+      box(x - 0.15, y - 0.067, 0.764, 0.3, 0.009, 0.021, metal);
+      box(x - 0.182, y - 0.064, 0.786, 0.364, 0.002, 0.226, 0x616d70, m.metal);
+      box(x - 0.045, y - 0.061, 0.782, 0.09, 0.003, 0.003, 0xa9b3b1);
       face(x - 0.174, y - 0.084, 0.788, 0.348, 0.218, white, m.display, 1, true);
       if (i % 3 === 2) {
         cylinder(x + 0.42, y + 0.08, 0.761, 0.039, 0.192, 0x446577);
@@ -270,17 +355,26 @@ export function roomScene(room, m, light, selected = -1) {
         cylinder(x + 0.42, y + 0.08, 0.99, 0.025, 0.039, 0xbfbeb8);
       } else {
         cylinder(x + 0.37, y - 0.035, 0.76, 0.045, 0.127, 0xece9df, 0.059);
-        cylinder(x + 0.37, y - 0.035, 0.884, 0.05, 0.005, 0x543a2b);
+        cylinder(x + 0.37, y - 0.035, 0.885, 0.06, 0.006, 0xf3ead5);
+        cylinder(x + 0.37, y - 0.035, 0.891, 0.052, 0.001, 0x543a2b);
+        cylinder(x + 0.37, y - 0.035, 0.787, 0.051, 0.067, 0xb4865b, 0.058);
       }
       if (i % 2 === 0) {
         box(x - 0.52, y - 0.215, 0.76, 0.219, 0.315, 0.026, 0x956351);
         box(x - 0.515, y - 0.211, 0.787, 0.211, 0.309, 0.002, 0xf0ebe3);
       }
     }
+    if (occupied && i % 3 === 1) {
+      box(x - 0.492, y - 0.241, 0.761, 0.092, 0.183, 0.009, metal);
+      flat(x - 0.486, y - 0.235, 0.771, 0.08, 0.17, 0x19303f, m.metal);
+    }
     if (i === selected) {
       box(x - 0.093, cy - 0.269, 0.74, 0.186, 0.018, 0.052, 0xffda73);
       for (const dx of [-0.673, 0.668]) box(x + dx, y - 0.39, 0.755, 0.005, 0.78, 0.008, 0xf2bc59);
     }
   }
-  return { vertices: new Float32Array(data), maps: m.maps };
+  const vertices = data.subarray(0, cursor),
+    normals = new Float32Array(cursor / 3);
+  for (const [offset, part] of smooth) normals.set(part, offset);
+  return { vertices, normals, maps: m.maps, light: illumination(vertices, m, room, light) };
 }

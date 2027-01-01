@@ -1,3 +1,4 @@
+import { features, portrait } from "./portrait.mjs";
 import { position } from "./simulation.mjs";
 
 // Show only the last outdoor approach. Side offsets keep simultaneous arrivals
@@ -38,7 +39,7 @@ export function walkingGroup(people, routes, t, eye) {
 
 // A single rig for walking and seated postures. Knees and elbows are
 // articulated independently. The seated pose is anchored at the chair.
-export function student(vertex, person, elevation, sun, section) {
+export function student(vertex, person, elevation, sun, section, layers) {
   const { x, y, id, angle, d = 0, seated = false } = person;
   const co = Math.cos(angle),
     si = Math.sin(angle);
@@ -51,33 +52,70 @@ export function student(vertex, person, elevation, sun, section) {
     0x235786, 0x405e56, 0x9d462d, 0xc18939, 0x354963, 0x29466a, 0x668496, 0xb7ae9e, 0x7e6256,
     0x393d43, 0x537375,
   ][id % 11];
-  const skin = [0xc78b66, 0xe3b48e, 0x8c5c43, 0xcf9676, 0xad7153][id % 5];
-  const hair = [0x322624, 0x382a23, 0x211c1a, 0xb18a57, 0x624234, 0x272326][id % 6];
+  const { skin, hair } = features(id);
   const denim = [0x505565, 0x263346, 0x383a3f, 0x294361][id % 4];
   const bag = [0x222836, 0x554435, 0x53615c, 0x513744, 0x343b47][id % 5];
   const detailed = seated || person.detail !== false;
-  const count = detailed ? 12 : 8;
+  const count = seated ? 16 : detailed ? 12 : 8;
   function world(a, b, h) {
-    const shift = seated ? Math.max(0, h - 0.64) * 0.16 : 0;
+    const shift = seated ? Math.max(0, h - 0.64) * (0.11 + 0.023 * (id % 5)) : 0;
     a += shift;
     b += sway * Math.min(1, h);
-    return [x + scale * (a * co - b * si), y + scale * (a * si + b * co), z + scale * h];
+    // Seat and keyboard heights stay fixed as the student's stature varies.
+    const height = seated ? h + (scale - 1) * Math.max(0, h - 0.84) : scale * h;
+    return [x + scale * (a * co - b * si), y + scale * (a * si + b * co), z + height];
   }
-  function loft(color, rings) {
+  function loft(color, rings, forearm = false) {
     let last;
     for (const [a, b, h, rx, ry] of rings) {
       const current = [];
       for (let i = 0; i < count; i++) {
         const theta = (i * 2 * Math.PI) / count;
-        current.push(world(a + rx * Math.cos(theta), b + ry * Math.sin(theta), h));
+        const cloth = color === jacket || color === denim;
+        const wrinkle = cloth
+          ? 0.035 * Math.sin(7 * theta + h * 23 + id) + 0.022 * Math.cos(4 * theta - h * 29)
+          : 0;
+        const r = rx * (1 + wrinkle) * Math.cos(theta),
+          q = ry * (1 + wrinkle) * Math.sin(theta);
+        current.push(forearm ? world(a, b + q, h - r) : world(a + r, b + q, h));
       }
       if (last && section) section(color, last, current);
       else if (last)
         for (let i = 0; i < count; i++) {
           const j = (i + 1) % count;
           const shade = 0.91 + 0.115 * Math.sin(((i + 0.5) * 2 * Math.PI) / count + angle);
-          for (const v of [last[i], last[j], current[i], current[i], last[j], current[j]])
-            vertex(...v, color, shade);
+          const cloth = color === jacket || color === denim || color === bag;
+          const material = seated
+            ? cloth
+              ? layers?.knit
+              : color === hair
+                ? layers?.hair
+                : 0
+            : cloth
+              ? 9
+              : color === hair
+                ? 10
+                : 1;
+          const emit = (v, u) => {
+            const height = forearm ? v[1] : v[2];
+            const fold = cloth
+              ? 0.053 * Math.sin(35 * height + 2 * Math.sin((u / count) * 12.566) + id)
+              : 0;
+            vertex(
+              ...v,
+              color,
+              (shade + fold) * (seated && cloth ? 1.19 : 1.04),
+              u / count,
+              height * 2.4,
+              material,
+            );
+          };
+          emit(last[i], i);
+          emit(last[j], i + 1);
+          emit(current[i], i);
+          emit(current[i], i);
+          emit(last[j], i + 1);
+          emit(current[j], i + 1);
         }
       last = current;
     }
@@ -128,10 +166,52 @@ export function student(vertex, person, elevation, sun, section) {
       [ankle, b, h + 0.014, 0.08, 0.063],
     ]);
     const arm = seated ? 0.029 : -0.205 * stride;
-    const elbow = [arm * 0.62, side * 0.248, 1.139 + lift, 0.072, 0.077];
+    const elbow = seated
+      ? [0.053, side * 0.226, 0.8, 0.087, 0.078]
+      : [arm * 0.62, side * 0.248, 1.139 + lift, 0.072, 0.077];
     if (seated) {
-      ellipsoid(jacket, 0.218, side * 0.203, 0.791, 0.221, 0.069, 0.059);
-      ellipsoid(skin, 0.449, side * 0.165, 0.792, 0.084, 0.049, 0.034);
+      // Bend the sleeve at the elbow and taper the knit cuff toward the keyboard.
+      const tone = id % 2 === 0 ? 0.017 : 0;
+      loft(
+        jacket,
+        [
+          [-0.015, side * 0.226, 0.786, 0.008, 0.021],
+          [0.018, side * 0.227, 0.795, 0.065, 0.067],
+          [0.078, side * 0.218, 0.808, 0.078, 0.073],
+          [0.143, side * 0.2, 0.824, 0.07, 0.07],
+          [0.192, side * 0.185, 0.822, 0.074, 0.071],
+          [0.204, side * 0.18, 0.82, 0.066, 0.066],
+          [0.266, side * 0.155, 0.821, 0.067, 0.061],
+          [0.33, side * 0.125, 0.818, 0.055, 0.057],
+          [0.342, side * 0.12, 0.818, 0.058, 0.056],
+          [0.355, side * 0.115, 0.817, 0.043, 0.045],
+          [0.392, side * 0.102, 0.816, 0.041, 0.045],
+          [0.393, side * 0.102, 0.816, 0.023, 0.032],
+        ],
+        true,
+      );
+      loft(
+        skin,
+        [
+          [0.363, side * 0.106, 0.812, 0.025, 0.033],
+          [0.41, side * 0.095, 0.812, 0.027, 0.039],
+          [0.456 + tone, side * 0.089, 0.813, 0.023, 0.045],
+          [0.484 + tone, side * 0.088, 0.807, 0.015, 0.037],
+          [0.494 + tone, side * 0.088, 0.8, 0.008, 0.03],
+        ],
+        true,
+      );
+      for (let k = 0; k < 4; k++)
+        ellipsoid(
+          skin,
+          0.503 + tone - 0.012 * Math.abs(k - 1),
+          side * (0.064 + 0.017 * k),
+          0.798,
+          0.046,
+          0.008,
+          0.01,
+        );
+      ellipsoid(skin, 0.455, side * 0.048, 0.799, 0.036, 0.012, 0.014);
     } else {
       loft(skin, [
         [arm + 0.177, side * 0.239, 0.816 + lift, 0, 0],
@@ -141,12 +221,22 @@ export function student(vertex, person, elevation, sun, section) {
     }
     loft(jacket, [
       ...(seated
-        ? []
+        ? [
+            [0.039, side * 0.224, 0.733, 0.025, 0.019],
+            [0.041, side * 0.227, 0.753, 0.068, 0.062],
+          ]
         : [
             [arm + 0.14, side * 0.244, 0.921 + lift, 0.048, 0.045],
             [arm + 0.125, side * 0.244, 0.979 + lift, 0.057, 0.058],
           ]),
       elbow,
+      ...(seated
+        ? [
+            [0.019, side * 0.23, 0.865, 0.081, 0.071],
+            [0.018, side * 0.221, 0.882, 0.076, 0.073],
+            [0.013, side * 0.223, 0.913, 0.081, 0.071],
+          ]
+        : []),
       [0.015, side * 0.221, 1.328 + lift, 0.081, 0.078],
       [0.04, side * 0.182, 1.438 + lift, 0.105, 0.075],
       [0.04, side * 0.149, 1.478 + lift, 0.01, 0.01],
@@ -155,13 +245,32 @@ export function student(vertex, person, elevation, sun, section) {
   loft(jacket, [
     [0, 0, 0.791 + lift, 0.142, 0.186],
     [0.004, 0, 0.836 + lift, 0.15, 0.19],
-    [0.012, 0, 1.055 + lift, 0.121, 0.169],
+    [0.008, 0, 0.899 + lift, 0.151, 0.202],
+    [0.002, 0, 0.933 + lift, 0.141, 0.182],
+    [0.003, 0, 0.966 + lift, 0.151, 0.187],
+    [0.012, 0, 1.055 + lift, 0.126, 0.172],
+    [0.014, 0, 1.085 + lift, 0.132, 0.179],
     [0.025, 0, 1.217 + lift, 0.138, 0.187],
     [0.04, 0, 1.401 + lift, 0.135, 0.211],
     [0.04, 0, 1.473 + lift, 0.102, 0.127],
     [0.04, 0, 1.49 + lift, 0.084, 0.093],
+    [0.052, 0, 1.495 + lift, 0.046, 0.048],
   ]);
-  if (id % 3 === 0) ellipsoid(jacket, -0.058, 0, 1.409 + lift, 0.115, 0.163, 0.088);
+  if (id % 3 === 0 || (seated && id % 2 === 0)) {
+    loft(jacket, [
+      [-0.097, 0, 1.259 + lift, 0.021, 0.063],
+      [-0.089, 0, 1.325 + lift, 0.081, 0.167],
+      [-0.059, 0, 1.405 + lift, 0.103, 0.188],
+      [-0.017, 0, 1.476 + lift, 0.109, 0.147],
+      [0.026, 0, 1.492 + lift, 0.091, 0.111],
+    ]);
+  } else if (detailed) {
+    loft(jacket, [
+      [0.037, 0, 1.467 + lift, 0.107, 0.117],
+      [0.046, 0, 1.496 + lift, 0.103, 0.107],
+      [0.051, 0, 1.504 + lift, 0.063, 0.071],
+    ]);
+  }
   if (!seated && id % 5 !== 0) {
     loft(bag, [
       [-0.17, 0, 0.922 + lift, 0, 0],
@@ -196,6 +305,10 @@ export function student(vertex, person, elevation, sun, section) {
     [0.054, 0, 1.437 + lift, 0.061, 0.056],
     [0.067, 0, 1.56 + lift, 0.063, 0.056],
   ]);
+  if (seated && layers?.faces?.length) {
+    portrait(id, world, vertex, layers);
+    return;
+  }
   loft(skin, [
     [0.13, 0, 1.525 + lift, 0.034, 0.038],
     [0.102, 0, 1.568 + lift, 0.088, 0.074],

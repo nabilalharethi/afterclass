@@ -1,0 +1,520 @@
+import { setupMap } from "./map.mjs";
+import {
+  starts,
+  stops,
+  names,
+  network,
+  policies,
+  defaults,
+  compare,
+  frame,
+  valid,
+} from "./simulation.mjs";
+const $ = (id) => document.getElementById(id);
+let settings,
+  run,
+  map,
+  routes,
+  request,
+  example = 0,
+  raf = 0,
+  t = 90;
+const examples = [
+  $("prompt").value.trim(),
+  "Use the closest building during exam week.",
+  "Only half of the students follow the recommendation.",
+  "Låt 80 studenter gå från hus M.",
+  "أغلق المكتبة ووزّع 60 طالباً على المباني المتاحة.",
+];
+const sources = `<h3>AfterClass · Växjö campus</h3>
+<p>Independent research prototype by Nabil Al-Harethi. No university affiliation is implied. Occupancy, departures and choices are simulated. No live bookings, class schedules or student records are used.</p>
+<h3>Try the experiment</h3><p>Play the timeline from noon. Each dot is a simulated student. Select a building label to inspect the group or highlight its paths. The map shows seats taken so far out of starting vacancies. Final demand shows everyone sent there. Orange means someone misses a seat.</p>
+<p>Drag to pan, Shift-drag to rotate and tilt, scroll or pinch to zoom. With the map focused, use arrow keys, Q/E and +/−. Use Study areas for a keyboard alternative to the labels.</p>
+<h3>What changes?</h3>
+<p>Most free seats sends everyone to the largest open pool. Nearest building uses each person's shortest walk. Coordinated matches students to slots to minimize total walking distance. If there are too few seats the extra students walk to their nearest open area. A suggestion never reserves a seat.</p>
+<p>Everyone who ignores the suggestion goes to the nearest open building. Seats go to the first arrivals. No one leaves or tries again. Walking speeds vary between 60 and 90 m/min, with departures in the first 45 seconds. The same seeded group is used in each comparison.</p>
+<p>Hypothetical free seats in the library, B and G respectively are 50/30/40 on quiet days, 35/21/28 on typical days and 20/12/16 in exam week. Closing a destination removes its capacity. All seats are modeled as interchangeable.</p>
+<h3>Data and limits</h3>
+<p><a href="https://www.lnu.se/en/student/during-your-studies/bookable-work-places/">Linnaeus University study spaces</a> · <a href="https://www.lnu.se/en/library/about-the-library/study-environment/">Library study zones</a>. Consult university services for actual spaces and booking rules.</p>
+<p>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, January 2027, <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>. <a href="campus.bin" download>Download the derived database</a>. The paths are shortest outdoor walks between approximate meeting points. Building details, heights and trees are illustrative. No indoor or accessibility routing.</p>
+<p>Elevation produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The licensors and bodies responsible for the Copernicus programme have no liability for use of these data.</p>
+<p>Review changes sends only the brief and six settings to DeepSeek via OrcaRouter. You can edit or discard the proposal. The browser independently calculates paths and outcomes.</p>`;
+const close = () => $("dialog").close();
+$("close").onclick = close;
+function dialog(title, content, actions = [["Close", close]]) {
+  pause();
+  $("title").textContent = title;
+  $("body").innerHTML = content;
+  $("actions").replaceChildren();
+  for (const [label, fn] of actions) {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.onclick = fn;
+    $("actions").append(b);
+  }
+  if (!$("dialog").open) $("dialog").showModal();
+  $("dialog").scrollTop = 0;
+}
+$("about").onclick =
+  $("dem").onclick =
+  $("source").onclick =
+    () => dialog("Data and method", sources);
+const fields = {
+  policy: ["Advice", policies],
+  students: ["Students", null],
+  origin: [
+    "Leaving",
+    {
+      mixed: "Five buildings",
+      ...Object.fromEntries(starts.map((n) => [n, "Building " + n])),
+    },
+  ],
+  load: [
+    "Initial seats",
+    {
+      typical: "Typical · 84",
+      exam: "Exam week · 48",
+      quiet: "Quiet day · 120",
+    },
+  ],
+  closed: ["Closure", { none: "All open", ...names }],
+  follow: ["Follow advice", Object.fromEntries([0, 25, 50, 75, 100].map((n) => [n, n + "%"]))],
+};
+function drawForm(el, s, onChange) {
+  el.innerHTML = Object.entries(fields)
+    .map(
+      ([k, [label, opts]]) =>
+        `<label class="field">${label}${
+          opts
+            ? `<select name="${k}">${Object.entries(opts)
+                .map(([v, n]) => `<option value="${v}">${n}</option>`)
+                .join("")}</select>`
+            : '<input type="number" name="students" required min="1" max="200" step="1">'
+        }</label>`,
+    )
+    .join("");
+  for (const k in fields) el.elements[k].value = s[k];
+  el.onsubmit = (e) => e.preventDefault();
+  el.onchange = () => {
+    if (!el.reportValidity()) return;
+    onChange(readForm(el));
+  };
+}
+function readForm(el) {
+  const q = Object.fromEntries(new FormData(el));
+  q.students = +q.students;
+  q.follow = +q.follow;
+  return q;
+}
+const plan = () => run.plans[settings.policy];
+function stop() {
+  request?.abort();
+  request = null;
+  $("status").textContent = "";
+  $("send").disabled = false;
+}
+function pause() {
+  cancelAnimationFrame(raf);
+  raf = 0;
+  $("play").textContent = run && t >= run.duration ? "Replay" : "Play";
+}
+function at(seconds) {
+  t = Math.min(run.duration, Math.max(0, seconds));
+  map.setTime(t);
+  $("time").value = Math.floor(t);
+  $("clock").value =
+    "12:" +
+    String(Math.floor(t / 60)).padStart(2, "0") +
+    ":" +
+    String(Math.floor(t % 60)).padStart(2, "0");
+  const r = frame(plan(), t);
+  const stat = (c, n, label) => `<span><i class="swatch ${c}"></i>${n} ${label}</span>`;
+  const layer = $("layer").value;
+  $("legend").innerHTML =
+    layer === "plain"
+      ? "Approximate building heights"
+      : layer === "load"
+        ? stat("", "", "Within capacity") + stat("lost", "", "Over capacity")
+        : stat("new", r.walking, "walking") +
+          stat("", r.seated, "seated") +
+          stat("lost", r.missed, "missed");
+  $("tip").textContent =
+    layer === "plain"
+      ? "Drag to pan · Shift + drag to rotate"
+      : layer === "load"
+        ? "Students sent / starting seats"
+        : (r.waiting ? r.waiting + " waiting to leave · " : "") + "Seats taken / starting seats";
+  if (!raf) pause();
+}
+function play() {
+  if (raf) return pause();
+  if (t >= run.duration) at(0);
+  let start = performance.now();
+  function tick(now) {
+    const delta = (now - start) / 1000;
+    start = now;
+    at(t + delta * Number($("speed").value));
+    if (t >= run.duration) return pause();
+    raf = requestAnimationFrame(tick);
+  }
+  $("play").textContent = "Pause";
+  raf = requestAnimationFrame(tick);
+}
+function change(q, redraw = true, seconds = t) {
+  if (!valid(q)) return;
+  pause();
+  stop();
+  settings = q;
+  run = compare(routes, q);
+  if (redraw) drawForm($("settings"), q, (v) => change(v, false));
+  const r = plan();
+  $("summary").innerHTML =
+    "<h2>Seated on the first try</h2>" +
+    Object.entries(run.plans)
+      .map(([k, p]) => {
+        const on = q.policy === k ? "selected" : "";
+        return `<div class="row ${on}"><span>${policies[k]}</span><span><b>${p.seated}</b> / ${q.students}</span></div><div class="meter ${on}"><i style="width:${(100 * p.seated) / q.students}%"></i></div>`;
+      })
+      .join("") +
+    `<p><b class="gain">${r.missed}</b> without a seat · ${Math.round(r.mean)} m average walk</p><p class="muted">Simulated · ${run.followers} follow advice</p>`;
+  $("time").max = run.duration;
+  map.update(run, r, seconds);
+  at(seconds);
+  if (location.hash && !restoring) history.replaceState(null, "", location.pathname);
+}
+function rank() {
+  const sweep = [0, 25, 50, 75, 100]
+    .map((follow) => {
+      const r = follow === settings.follow ? run : compare(routes, { ...settings, follow });
+      return `<tr class="${follow === settings.follow ? "active" : ""}"><td><button class="link" data-follow="${follow}">${follow}%</button></td>${Object.values(
+        r.plans,
+      )
+        .map(
+          (p) =>
+            `<td class="sensitivity"><div>${p.seated}</div><div class="meter"><i style="width:${(100 * p.seated) / settings.students}%"></i></div></td>`,
+        )
+        .join("")}</tr>`;
+    })
+    .join("");
+  const rows = Object.entries(run.plans)
+    .map(
+      ([key, p]) =>
+        `<tr class="${key === settings.policy ? "active" : ""}"><td><button class="link" data-key="${key}">${policies[key]}</button></td><td>${p.seated}</td><td>${p.missed}</td><td>${Math.round(p.mean)} m</td></tr>`,
+    )
+    .join("");
+  dialog(
+    "Compare plans",
+    `<p>First arrivals after a simulated lecture. Select a plan to replay it from noon.</p><table><thead><tr><th>Advice</th><th>Seated</th><th>Missed</th><th>Mean walk</th></tr></thead><tbody>${rows}</tbody></table><h3>What if fewer students follow the advice?</h3><p class="small">Each number shows how many of the ${settings.students} students get a seat. Choose a percentage to replay ${policies[settings.policy]}.</p>
+    <table><thead><tr><th>Follow</th><th>Most free</th><th>Nearest</th><th>Coordinated</th></tr></thead><tbody>${sweep}</tbody></table>
+    <p class="small">Same people, departure times, walking speeds and available seats. Everyone who ignores advice takes the nearest option.</p>`,
+  );
+  for (const b of $("body").querySelectorAll("[data-key],[data-follow]"))
+    b.onclick = () => {
+      close();
+      $("layer").value = "routes";
+      change(
+        {
+          ...settings,
+          policy: b.dataset.key ?? settings.policy,
+          follow: Number(b.dataset.follow ?? settings.follow),
+        },
+        true,
+        0,
+      );
+      map.go("campus");
+      $("viewer").scrollIntoView({ block: "nearest" });
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) play();
+    };
+}
+function inspect(key) {
+  const byOrigin = starts.includes(key);
+  const people = plan().people.filter((a) => !key || a.o === key || a.target === key);
+  const rows = stops
+    .filter((d) => !stops.includes(key) || key === d)
+    .map((d) => {
+      const group = people.filter((a) => a.target === d),
+        got = group.filter((p) => p.seated).length;
+      return `<tr class="${d === key ? "active" : ""}"><td><button class="link" data-area="${d}">${d === "UB" ? "Library" : names[d]}</button></td><td>${run.seats[d]}</td><td>${group.length}</td><td>${got}</td><td>${group.length - got}</td></tr>`;
+    });
+  dialog(
+    key ? names[key] || "Leaving building " + key : "Study areas",
+    `<p>${policies[settings.policy]} · ${people.length} simulated students${byOrigin ? " from " + key : key ? " sent here" : ""}. Seats are starting vacancies for the whole group.</p><table><thead><tr><th>Area</th><th>Seats</th><th>Sent</th><th>Seated</th><th>Missed</th></tr></thead><tbody>${rows.join("")}</tbody></table><p class="small">Select an area to isolate its routes. Tap empty map space to restore all routes.</p>`,
+    key
+      ? [
+          ["All areas", () => inspect()],
+          ["Show routes", () => focus(key)],
+        ]
+      : [["Close", close]],
+  );
+  for (const b of $("body").querySelectorAll("[data-area]"))
+    b.onclick = () => focus(b.dataset.area);
+}
+function focus(key) {
+  close();
+  $("layer").value = "routes";
+  map.go("campus");
+  map.highlight(key);
+  at(75);
+  $("viewer").scrollIntoView({ block: "nearest" });
+}
+function proposal(q) {
+  dialog("Review changes", '<form id="draft" class="draft"></form><div id="preview"></div>', [
+    ["Discard", close],
+    [
+      "Apply",
+      () => {
+        const f = $("draft");
+        if (!f.reportValidity()) return;
+        close();
+        $("layer").value = "routes";
+        change(readForm(f), true, 75);
+        map.go("campus");
+      },
+    ],
+  ]);
+  function preview(v) {
+    const r = compare(routes, v).plans[v.policy];
+    const edits = Object.keys(fields)
+      .filter((k) => settings[k] !== v[k])
+      .map((k) => fields[k][0] + " · " + (fields[k][1]?.[v[k]] ?? v[k]));
+    $("preview").textContent =
+      (edits.join(" / ") || "No changes") +
+      ". " +
+      r.seated +
+      " of " +
+      v.students +
+      " would find a seat on their first try.";
+  }
+  drawForm($("draft"), q, preview);
+  preview(q);
+}
+$("prompt").oninput = stop;
+$("example").onclick = () => {
+  stop();
+  $("prompt").value = examples[(example = (example + 1) % examples.length)];
+};
+$("ask").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!map) return;
+  const prompt = $("prompt").value.replace(/\s+/gu, " ").trim();
+  if (!prompt) return;
+  stop();
+  const current = (request = new AbortController());
+  const timeout = setTimeout(() => current.abort(), 29000);
+  $("send").disabled = true;
+  $("status").textContent = "Waiting for DeepSeek…";
+  try {
+    const res = await fetch("/api/research/ai", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      redirect: "error",
+      signal: current.signal,
+      body: JSON.stringify({ task: "afterclass", current: settings, prompt }),
+    });
+    const result = res.ok ? await res.json() : null;
+    if (request !== current) return;
+    if (!valid(result)) {
+      $("status").textContent =
+        res.status === 422
+          ? "Try a specific change to the number of students or study areas."
+          : res.status === 429
+            ? "Request limit reached. Try later."
+            : "DeepSeek unavailable. Use the settings above.";
+      return;
+    }
+    $("status").textContent = "";
+    proposal(result);
+  } catch {
+    if (request === current)
+      $("status").textContent = "DeepSeek unavailable. Use the settings above.";
+  } finally {
+    clearTimeout(timeout);
+    if (request === current) {
+      request = null;
+      $("send").disabled = false;
+    }
+  }
+};
+function download(name, content, type) {
+  const url = URL.createObjectURL(new Blob([content], { type })),
+    a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 20000);
+}
+function save() {
+  const url = new URL(location.pathname, location.origin);
+  url.hash =
+    "v1/" +
+    [
+      ...Object.keys(defaults).map((k) => settings[k]),
+      $("view").value,
+      $("layer").value,
+      Math.floor(t),
+    ]
+      .map(encodeURIComponent)
+      .join("/");
+  const csv = () => {
+    const rows = [
+      [
+        "policy",
+        "area",
+        "starting_free",
+        "sent",
+        "seated",
+        "missed",
+        "mean_walk_m_all",
+        "students",
+        "origin",
+        "load",
+        "closed",
+        "follow_percent",
+      ],
+    ];
+    for (const [k, p] of Object.entries(run.plans))
+      for (const d of stops) {
+        const a = p.totals[d];
+        rows.push([
+          k,
+          d,
+          a.capacity,
+          a.sent,
+          a.seated,
+          a.sent - a.seated,
+          p.mean.toFixed(2),
+          settings.students,
+          settings.origin,
+          settings.load,
+          settings.closed,
+          settings.follow,
+        ]);
+      }
+    download("AfterClass-simulation.csv", rows.map((r) => r.join(",")).join("\r\n"), "text/csv");
+  };
+  const report = () => {
+    const rows = Object.entries(run.plans)
+      .map(
+        ([k, p]) =>
+          `<tr><td>${policies[k]}</td><td>${p.seated}</td><td>${p.missed}</td><td>${p.mean.toFixed(1)} m</td></tr>`,
+      )
+      .join("");
+    const params = Object.entries(fields)
+      .map(([k, [n, opts]]) => n + " · " + (opts?.[settings[k]] ?? settings[k]))
+      .join(" / ");
+    download(
+      "AfterClass-simulation.html",
+      `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AfterClass · simulated study spaces</title>
+ <style>body{max-width:920px;margin:12px auto;padding:10px;font:15px/1.5 system-ui;color:#172125}h1{font-size:21px}img{width:100%;margin-top:12px}table{border-collapse:collapse;width:100%}td,th{padding:5px;text-align:right;border-bottom:1px solid #ccc}th:first-child,td:first-child{text-align:left}</style>
+ <h1>AfterClass · Växjö campus simulation</h1><p>${params}</p>
+ <table><tr><th>Plan</th><th>Seated</th><th>Missed</th><th>Mean walk</th></tr>${rows}</table>
+ <img src="${map.image()}" alt="View of the simulated campus"><p>${$("clock").value} · ${$("layer").selectedOptions[0].textContent} · © OpenStreetMap contributors</p>
+ ${sources.replace(/<a href="campus.bin".*?<\/a>\./, "")}</html>`,
+      "text/html",
+    );
+  };
+  dialog(
+    "Export",
+    '<p>Share the settings, time and location preset. The written request and manual camera adjustments stay private.</p><input id="url" aria-label="Share link" readonly><button id="copy" class="link">Copy link</button>',
+    [
+      ["Plans (CSV)", csv],
+      ["Report (HTML)", report],
+    ],
+  );
+  $("url").value = url.href;
+  $("copy").onclick = async () => {
+    $("url").select();
+    try {
+      await navigator.clipboard.writeText(url.href);
+      $("copy").textContent = "Copied";
+    } catch {
+      $("copy").textContent = "Copy the selected link";
+    }
+  };
+}
+function reset() {
+  $("prompt").value = examples[(example = 0)];
+  $("layer").value = "routes";
+  $("speed").value = "15";
+  change(defaults, true, 85);
+  map.go("campus");
+}
+let restoring = false;
+function restore() {
+  try {
+    const [version, students, origin, load, closed, follow, policy, view, layer, time, ...extra] =
+      location.hash.slice(1).split("/").map(decodeURIComponent);
+    const q = {
+      students: +students,
+      origin,
+      load,
+      closed,
+      follow: +follow,
+      policy,
+    };
+    const exists = (id, v) => [...$(id).options].some((o) => o.value === v);
+    if (
+      version === "v1" &&
+      !extra.length &&
+      valid(q) &&
+      exists("view", view) &&
+      exists("layer", layer) &&
+      /^\d{1,4}$/.test(time)
+    ) {
+      $("layer").value = layer;
+      restoring = true;
+      change(q, true, +time);
+      restoring = false;
+      map.go(view);
+      return;
+    }
+  } catch {}
+  reset();
+}
+async function start() {
+  const buttons = [
+    "play",
+    "rank",
+    "show",
+    "send",
+    "save",
+    "reset",
+    "time",
+    "view",
+    "layer",
+    "zoomIn",
+    "zoomOut",
+    "left",
+    "right",
+    "north",
+    "flat",
+  ];
+  for (const id of buttons) $(id).disabled = true;
+  const res = await fetch("campus.bin");
+  if (!res.ok) throw Error("Missing campus data");
+  const data = await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).json();
+  routes = network(data);
+  for (const id of buttons) $(id).disabled = false;
+  map = setupMap(data, routes, inspect);
+  $("time").oninput = () => {
+    pause();
+    at(+$("time").value);
+  };
+  $("play").onclick = play;
+  $("show").onclick = () => inspect();
+  $("rank").onclick = rank;
+  $("reset").onclick = reset;
+  $("save").onclick = save;
+  $("layer").addEventListener("change", () => {
+    map.highlight(null);
+    at(t);
+  });
+  window.addEventListener("hashchange", restore);
+  restore();
+  $("loading").hidden = true;
+}
+start().catch((e) => {
+  console.error(e);
+  $("loading").textContent = "Campus unavailable. Reload the page.";
+});

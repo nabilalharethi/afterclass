@@ -7,6 +7,8 @@ import { journeys } from "../public/journey.mjs";
 import { approach, canStand, stepCamera, studyRoom, depth, roomNames } from "../public/rooms.mjs";
 import { roomScene } from "../public/roomscene.mjs";
 import { roomRenderer, size } from "../public/raster.mjs";
+import { illumination, windowDepth, visibility } from "../public/daylight.mjs";
+import { features, portrait } from "../public/portrait.mjs";
 
 const data = JSON.parse(gunzipSync(readFileSync(new URL("../public/campus.bin", import.meta.url))));
 const routes = network(data);
@@ -106,13 +108,23 @@ test("A replay opens #31's exact chair at arrival, then frees it on rewind", () 
 });
 
 test("The shared scene contains finite triangles with valid material indices in every light", () => {
-  const keys = "white oak used empty floor ceiling felt books wall sky sign display art".split(" ");
-  const textures = { maps: keys, ...Object.fromEntries(keys.map((k, i) => [k, i])) };
+  const keys =
+    "white oak used empty floor ceiling felt books wall sky sign display art metal lamp knit hair f0 f1 f2 f3".split(
+      " ",
+    );
+  const textures = {
+    maps: keys,
+    faces: [17, 18, 19, 20],
+    ...Object.fromEntries(keys.map((k, i) => [k, i])),
+  };
   for (const light of ["warm", "evening", "day"]) {
-    const { vertices, maps } = roomScene(all[0], textures, light, 2);
+    const { vertices, maps, normals } = roomScene(all[0], textures, light, 2);
     assert.ok(vertices.length > 27000);
     assert.equal(vertices.length % 27, 0);
     assert.ok(vertices.every(Number.isFinite));
+    assert.equal(normals.length, vertices.length / 3);
+    assert.ok(normals.every(Number.isFinite));
+    assert.ok(normals.some((n) => Math.abs(n) > 0.7));
     for (let i = 8; i < vertices.length; i += 27) {
       assert.ok(
         maps[vertices[i]] && vertices[i] === vertices[i + 9] && vertices[i] === vertices[i + 18],
@@ -175,4 +187,82 @@ test("Software projection clips triangles at the camera and keeps the nearest vi
   assert.deepEqual(sample(far, near), [0, 255, 0]);
   assert.deepEqual(sample(triangle(-1, [1, 0, 0])), [255, 255, 255]);
   assert.deepEqual(sample(triangle(2, [0, 0, 1], -0.1), far), [0, 0, 255]);
+});
+
+test("All 120 opposite viewpoints are clear of obstacles and face the occupied chair", () => {
+  for (const room of all)
+    for (const [index, p] of room.desks.entries()) {
+      const cam = approach(room, index, true);
+      assert.ok(canStand(room, cam.x, cam.y));
+      const dx = p.x - cam.x,
+        dy = p.y - 0.73 - cam.y;
+      const forward = (Math.sin(cam.yaw) * dx + Math.cos(cam.yaw) * dy) / Math.hypot(dx, dy);
+      assert.ok(forward > 0.99 && cam.pitch < 0 && cam.lens > 1);
+    }
+});
+
+test("An occluder blocks sunlight only behind it in the light direction", () => {
+  const slope = [0.4, 0.248],
+    half = 5;
+  const vertex = (x, y, z, t = 0) => [x, y, z, 1, 1, 1, 0, 0, t];
+  const band = [...vertex(-1, 8, 0.6), ...vertex(1, 8, 0.6), ...vertex(0, 8, 2.4)];
+  const sheet = new Float32Array(band);
+  const field = windowDepth(sheet, slope, half, 9);
+  const light = { field, half, slope };
+  assert.equal(visibility(light, -0.4, 7, 1.1 - 0.248), 0);
+  assert.equal(visibility(light, 0, 8, 1.1), 1);
+  assert.equal(visibility(light, 0.4, 9, 1.1 + 0.248), 1);
+  assert.equal(visibility(light, -2, 7, 1.1), 1);
+  assert.equal(visibility(light, 8, 6, 1), 0);
+  assert.equal(visibility(light, 0, 6, 4), 0);
+  assert.deepEqual(field, windowDepth(sheet, slope, half, 9));
+  assert.equal(
+    visibility({ ...light, field: windowDepth(sheet, slope, half, 0) }, -0.4, 7, 1.1 - 0.248),
+    1,
+  );
+});
+test("Lighting presets respect roughness, metallic and emission values and remove direct sun at night", () => {
+  const m = { maps: [0, 1, 2, 3, 4], oak: 0, metal: 1, knit: 2, display: 3, lamp: 4 };
+  const room = { half: 5 };
+  const warm = illumination([], m, room, "warm"),
+    day = illumination([], m, room, "day"),
+    night = illumination([], m, room, "evening");
+  assert.ok(warm.slope[1] < day.slope[1]);
+  assert.equal(night.field, null);
+  assert.equal(visibility(night, 0, 7, 1), 0);
+  assert.ok(day.surfaces[0] < day.surfaces[8]);
+  assert.ok(day.surfaces[5] > 0.7);
+  assert.equal(day.surfaces[18], 1);
+  assert.ok(day.surfaces[14] > 0.9);
+});
+
+test("The four fictional portraits use finite, repeatable 3D surfaces and valid texture coordinates", () => {
+  const layer = { hair: 1, metal: 2, faces: [3, 4, 5, 6] };
+  const used = new Set();
+  for (const id of [1, 2, 3, 4, 31, 77, 92, 200]) {
+    const face = layer.faces[features(id).index];
+    const draw = () => {
+      const result = [];
+      portrait(
+        id,
+        (x, y, z) => [x, y, z],
+        (x, y, z, col, lit, u, v, tex) => {
+          if (tex >= 3) {
+            assert.equal(tex, face);
+            assert.ok(u >= 0 && u <= 1 && v >= 0 && v <= 1);
+            used.add(tex);
+            result.push(x, y, z);
+          }
+        },
+        layer,
+      );
+      return result;
+    };
+    const front = draw();
+    assert.ok(front.length > 1000 && front.every(Number.isFinite));
+    assert.deepEqual(front, draw());
+    const depth = front.filter((_, k) => k % 3 === 0);
+    assert.ok(Math.max(...depth) - Math.min(...depth) > 0.08);
+  }
+  assert.equal(used.size, 4);
 });

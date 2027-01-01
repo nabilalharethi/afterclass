@@ -30,7 +30,7 @@ A v4 link records the scenario, campus preset, layer, exact replay time, student
 
 ## Library square
 
-The six-point library footprint anchors the model. The south edge runs from (6591, 7731) to (6639, 7725) in the local map coordinates. [An entrance photograph](https://commons.wikimedia.org/wiki/File:LNU_University_Library.JPG) and [a winter view of the corner](https://commons.wikimedia.org/wiki/File:LNU_Library_-_winter.jpg) informed the dark façade, glazing, white roof fins and canopy. The project includes no photographic textures. Heights, spacing, roof details, furniture, landscape and colours are artistic estimates. Daylight, low sun and overcast are illustrative light settings. They do not measure actual sun position or weather.
+The six-point library footprint anchors the model. The south edge runs from (6591, 7731) to (6639, 7725) in the local map coordinates. [An entrance photograph](https://commons.wikimedia.org/wiki/File:LNU_University_Library.JPG) and [a winter view of the corner](https://commons.wikimedia.org/wiki/File:LNU_Library_-_winter.jpg) informed the dark façade, glazing, white roof fins and canopy. Neither reference photograph is bundled with the project. Heights, spacing, roof details, furniture, landscape and colours are artistic estimates. Daylight, low sun and overcast are illustrative light settings. They do not measure actual sun position or weather.
 
 The outdoor approach shows simulated library-bound walkers within x = 6583–6658 and y = 7729–7756. The camera may show only part of this area. For legibility the walking figures have lateral offsets up to 0.825 m, tapering to zero at the meeting point. Their positions along the route, stride phase and removal on arrival all use the same timeline as the map. The figures have no link to real individuals. This is a visualization of independent trips with no collision or queue model.
 
@@ -54,9 +54,17 @@ The walkable model uses two rows of desks per area, a central aisle and a 1.59 m
 
 For each building, the replay orders successful arrivals by time and student ID. It maps each arrival to the next vacant desk in the same fixed shuffle as the cutaway. The chair appears occupied at the precise arrival time, including fractions of a second. The clock displays whole seconds. A gold chair marks the selected student or the available desk under inspection. The camera, room lighting and selection have no effect on the forecast.
 
-The room renderer draws the same textured triangles using WebGL 2 or a software depth buffer. The latter reduces resolution during movement. The oak, shelving, fabric, floor shadows, signs and outdoor views are generated in the browser. Daylight, low sun and evening are visual presets independent of the clock. The outdoor and seated figures share a body model. No real student identities or room scans are used.
+### Lighting and characters
 
-Room links (v5) store the six experimental settings, campus view, layer, exact replay time, building, zero-based room index, lighting and optional student number. Zero opens the entrance. A matching seated student opens their desk. Free-desk selections and camera movements are local. The offline report captures the current viewpoint. The earlier v1–v4 links still load.
+Both room renderers draw textured triangles and test depth. The WebGL 2 renderer uses a linear lighting calculation with a GGX microfacet distribution, Schlick Fresnel and Smith masking. Oak, metal, upholstery and knit fabric have different roughness values. The window reflection and ceiling light pools are approximations. The coefficients were selected visually. The model cannot estimate actual illuminance or validate building design.
+
+Daylight and low sun project the geometry towards the window along different directions. The nearest surface to the window at each point is stored in a 768 × 768 shadow map. Window frames, blinds, desks and people can block sunlight. Evening skips this pass. The software renderer uses the same shadow map with simpler diffuse shading and a lower resolution during motion. The three presets are independent of the clock.
+
+The outdoor and seated figures share a body model. Seated figures use more detailed arms, hands and heads. A local mesh defines the forehead, nose, cheeks and jaw. The skin texture follows the front of the mesh. The glasses, ears and hair use additional geometry. Four fictional adult faces repeat across the simulation. The number in the replay indicates which simulated arrival you are following. A face cannot identify a student.
+
+Two original AI-generated texture sheets are loaded for the interior. [Library textures](public/library.webp) contains the oak veneer, bookshelf spines and illustrative courtyard backdrop. [Portrait textures](public/portraits.webp) contains the four fictional faces. Neither sheet records real students or the actual campus. The browser builds the remaining surfaces, including fabric, signs, shadows and screens. If a sheet is unavailable, the room falls back to procedural materials or a simpler head.
+
+Room links (v5) store the six experimental settings, campus view, layer, exact replay time, building, zero-based room index, lighting and optional student number. Zero opens the entrance. A matching seated student opens their desk. A v6 link adds the `across` preset to face a seated student. If that student has no chair at the specified time and location, the view opens at the entrance. Free-desk selections and manual camera movements stay local. The offline report captures the current viewpoint. The earlier v1–v4 links still load.
 
 ### Forecast inputs
 

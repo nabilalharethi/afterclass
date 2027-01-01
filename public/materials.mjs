@@ -3,6 +3,26 @@ import { depth } from "./rooms.mjs";
 
 // A repeatable set of small surface maps. The floor includes soft contact
 // shadows under furniture and light projected through the window bays.
+let request,
+  loaded = false;
+export const surfacesLoaded = () => loaded;
+const images = {};
+export function loadSurfaces() {
+  return (request ??= Promise.all(
+    ["library", "portraits"].map(async (key) => {
+      const image = new Image();
+      image.src = key + ".webp";
+      try {
+        await image.decode();
+        images[key] = image;
+      } catch {
+        // The procedural maps and plain skin still work when an asset fails.
+      }
+    }),
+  ).then(() => {
+    loaded = true;
+  }));
+}
 export function materials(room, light) {
   const sun = light === "warm",
     night = light === "evening";
@@ -26,10 +46,62 @@ export function materials(room, light) {
       }
     return maps.push(bytes) - 1;
   }
+  function sample(g, image, x, y, w, h) {
+    const s = image.naturalWidth;
+    g.imageSmoothingQuality = "high";
+    g.drawImage(image, x * s, y * s, w * s, h * s, 0, 0, size, size);
+  }
   const white = layer("white");
+  const lamp = layer("white"),
+    metal = layer("white");
+  const knit = layer(
+    "#e8e8e8",
+    (g) => {
+      for (let i = 0; i < 512; i += 4) {
+        g.fillStyle = "#7c7c7c3d";
+        g.fillRect(i, 0, 1.3, 512);
+        for (let j = 0; j < 512; j += 7) {
+          g.fillStyle = rand() < 0.5 ? "#fff6" : "#7b716b36";
+          g.fillRect(i + 1, j + ((i / 4) % 2) * 3, 2, 3);
+        }
+      }
+    },
+    26,
+  );
+  const hair = layer(
+    "#e9e9e9",
+    (g) => {
+      for (let i = 0; i < 640; i++) {
+        const x = rand() * 512;
+        g.strokeStyle = i % 3 ? "#46424046" : "#ffffffee";
+        g.lineWidth = rand() * 2.2;
+        g.beginPath();
+        g.moveTo(x, 0);
+        g.bezierCurveTo(x + rand() * 65, 166, x - 30, 348, x, 512);
+        g.stroke();
+      }
+    },
+    14,
+  );
+  const faces = images.portraits
+    ? Array.from({ length: 4 }, (_, i) =>
+        layer("#c18763", (g) => {
+          sample(
+            g,
+            images.portraits,
+            0.002 + (i % 2) * 0.5,
+            0.002 + Math.floor(i / 2) * 0.5,
+            0.496,
+            0.496,
+          );
+        }),
+      )
+    : [];
+
   const oak = layer(
     "#d8b484",
     (g) => {
+      if (images.library) return sample(g, images.library, 0.504, 0.505, 0.493, 0.493);
       for (let i = 0; i < 2000; i++) {
         const y = rand() * 512;
         g.strokeStyle = i % 2 ? "#77452122" : "#fff2c522";
@@ -64,6 +136,12 @@ export function materials(room, light) {
         g.shadowOffsetY = -10;
         g.fillStyle = "#3d332f85";
         g.fillRect(185, 38, 141, 163);
+        g.shadowBlur = 12;
+        g.shadowOffsetX = 4;
+        g.shadowOffsetY = 3;
+        g.beginPath();
+        g.ellipse(397, 234, 19, 32, 0, 0, Math.PI * 2);
+        g.fill();
         g.shadowBlur = 0;
         g.fillStyle = "#9070491c";
         g.fillRect(176, 0, 155, 34);
@@ -104,19 +182,6 @@ export function materials(room, light) {
           g.lineWidth = 0.014;
           g.strokeRect(i, j, 1, 1);
         }
-      if (!night) {
-        g.save();
-        g.translate(0, depth);
-        g.transform(1, 0, sun ? 0.69 : 0.36, 1, 0, 0);
-        const gradient = g.createLinearGradient(0, 0, 0, sun ? -8 : -4);
-        gradient.addColorStop(0, sun ? "#fff1c7ce" : "#fff9dde0");
-        gradient.addColorStop(1, sun ? "#ffcd82a0" : "#fff9ed7d");
-        g.fillStyle = gradient;
-        for (let x = -room.half + 0.27; x < room.half - 0.28; x += W / 6) {
-          g.fillRect(x, sun ? -7.7 : -3.7, W / 6 - 0.13, sun ? 6.65 : 3.14);
-        }
-        g.restore();
-      }
       function shade(x, y, rx, ry, col) {
         g.save();
         g.translate(x, y);
@@ -134,10 +199,8 @@ export function materials(room, light) {
         shade(x, y - 0.72, 0.52, 0.49, "#1d222587");
         for (const i of [-0.61, 0.61])
           for (const j of [-0.3, 0.3]) shade(x + i, y + j, 0.15, 0.15, "#34282299");
-        if (!night) {
-          g.fillStyle = "#3c372c33";
-          g.fillRect(x - 0.82 - (sun ? 0.44 : 0.2), y - (sun ? 1.9 : 1.04), 1.57, 0.82);
-        }
+        for (const dx of [-0.198, 0.198]) shade(x + dx, y - 0.714, 0.075, 0.29, "#181717dd");
+        shade(x, y - 0.72, 0.45, 0.39, "#1d1b18d0");
       }
       for (const side of [-1, 1])
         shade(side * (room.half - 0.88), depth - 0.84, 0.93, 0.87, "#302b218c");
@@ -171,6 +234,7 @@ export function materials(room, light) {
   const books = layer(
     "#514138",
     (g) => {
+      if (images.library) return sample(g, images.library, 0.001, 0.501, 0.497, 0.498);
       const colors = [
         "#9d573d",
         "#982f27",
@@ -232,6 +296,21 @@ export function materials(room, light) {
     9,
   );
   const sky = layer("white", (g) => {
+    if (images.library) {
+      sample(g, images.library, 0.002, 0.001, 0.996, 0.496);
+      g.fillStyle = night ? "#0f2039ce" : sun ? "#ffe2ae42" : "#ddecff3b";
+      g.fillRect(0, 0, 512, 512);
+      if (night) {
+        for (let i = 0; i < 80; i++) {
+          const x = rand() * 512;
+          if (x < 57 || x > 451 || Math.abs(x - 256) < 41) {
+            g.fillStyle = "#ffe5a07a";
+            g.fillRect(x, 246 + Math.floor(rand() * 3) * 36, 3, 13);
+          }
+        }
+      }
+      return;
+    }
     const grad = g.createLinearGradient(0, 0, 0, 512);
     grad.addColorStop(0, night ? "#172335" : sun ? "#859fbc" : "#75acd7");
     grad.addColorStop(0.6, night ? "#687499" : sun ? "#ffe6b4" : "#eef8fc");
@@ -312,6 +391,11 @@ export function materials(room, light) {
   return {
     maps,
     white,
+    lamp,
+    metal,
+    knit,
+    hair,
+    faces,
     oak,
     used,
     empty,

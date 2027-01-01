@@ -1,6 +1,7 @@
-// Both paths render the same textured mesh with a perspective depth test.
-// UVs repeat within individual square layers. All lighting is in vertex RGB
-// and baked material maps, so a software-only device sees the same room.
+import { roomFragment } from "./surfaces.mjs";
+import { resolution, visibility } from "./daylight.mjs";
+// The two paths share geometry, material maps and an orthographic shadow map.
+// The software renderer uses a cheaper approximation of the diffuse lighting.
 export const size = 512;
 const near = 0.055;
 const eyeZ = 1.59;
@@ -18,11 +19,14 @@ function hardware(canvas, gl) {
     gl.VERTEX_SHADER,
     `
   layout(location=0) in vec3 p;
+  layout(location=3) in vec3 normal;
+  out vec3 softNormal;
   layout(location=1) in vec3 color;
   layout(location=2) in vec3 data;
   uniform vec3 eye;
   uniform vec4 turn;
   uniform vec2 scale;
+  out vec3 world;
   out vec3 tint;
   out vec3 uv;
   void main(){
@@ -30,22 +34,13 @@ function hardware(canvas, gl) {
     vec2 h=vec2(dot(a.xy,vec2(turn.x,-turn.y)),dot(a.xy,turn.yx));
     float z=h.y*turn.z+a.z*turn.w;
     gl_Position=vec4(scale*vec2(h.x,a.z*turn.z-h.y*turn.w),z-.11,z);
+    softNormal=normal;
+    world=p;
     tint=color;
     uv=data;
   }`,
   );
-  shader(
-    gl.FRAGMENT_SHADER,
-    `
-  precision highp float;
-  precision highp sampler2DArray;
-  uniform sampler2DArray layers;
-  in vec3 tint;
-  in vec3 uv;
-  out vec4 col;
-  void main(){col=vec4(texture(layers,uv).rgb*tint,1.);}
-  `,
-  );
+  shader(gl.FRAGMENT_SHADER, roomFragment);
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
@@ -54,14 +49,29 @@ function hardware(canvas, gl) {
     turn = loc("turn"),
     scale = loc("scale");
   gl.enable(gl.DEPTH_TEST);
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  const positions = gl.createBuffer(),
+    normals = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, positions);
   for (let i = 0; i < 3; i++) {
     gl.enableVertexAttribArray(i);
     gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 36, i * 12);
   }
+  gl.bindBuffer(gl.ARRAY_BUFFER, normals);
+  gl.enableVertexAttribArray(3);
+  gl.vertexAttribPointer(3, 3, gl.FLOAT, false, 0, 0);
   const dest = gl.TEXTURE_2D_ARRAY;
   gl.bindTexture(dest, gl.createTexture());
   gl.texParameteri(dest, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  const glass = loc("glass"),
+    surfaces = loc("surfaces[0]");
+  gl.uniform1i(loc("sunDepth"), 1);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  for (const param of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER])
+    gl.texParameteri(gl.TEXTURE_2D, param, gl.NEAREST);
+  for (const param of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
+    gl.texParameteri(gl.TEXTURE_2D, param, gl.CLAMP_TO_EDGE);
+  gl.activeTexture(gl.TEXTURE0);
   let mesh, materials;
   return (scene, c, lens) => {
     if (materials !== scene.maps) {
@@ -84,7 +94,17 @@ function hardware(canvas, gl) {
       gl.generateMipmap(dest);
     }
     if (scene.vertices !== mesh) {
+      const { half, mode, field, slope, surfaces: values } = scene.light;
+      gl.uniform4f(glass, slope[0], slope[1], half, mode);
+      gl.uniform4fv(surfaces, values);
+      gl.activeTexture(gl.TEXTURE1);
+      const n = field ? resolution : 1;
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, n, n, 0, gl.RED, gl.FLOAT, field);
+      gl.activeTexture(gl.TEXTURE0);
       mesh = scene.vertices;
+      gl.bindBuffer(gl.ARRAY_BUFFER, normals);
+      gl.bufferData(gl.ARRAY_BUFFER, scene.normals, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, positions);
       gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.STATIC_DRAW);
     }
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -121,7 +141,7 @@ function software(canvas) {
   const ctx = canvas.getContext("2d", { alpha: false });
   let image, zbuf, materials, layers;
   const points = Array.from({ length: 6 }, () => new Float64Array(8));
-  return ({ maps, vertices }, c, lens) => {
+  return ({ maps, vertices, light, normals }, c, lens) => {
     const w = canvas.width,
       h = canvas.height;
     if (!image || image.width !== w || image.height !== h) {
@@ -139,6 +159,47 @@ function software(canvas) {
       si = Math.sin(c.yaw),
       ct = Math.cos(c.pitch),
       st = Math.sin(c.pitch);
+    let diffuse = 1,
+      beam = 0,
+      strength = 0;
+    const night = light?.mode === 2,
+      warm = light?.mode === 1;
+    // Keep the triangle's geometric normal in room space even when clipped.
+    function shade(i) {
+      const p = vertices;
+      const ux = p[i + 9] - p[i],
+        uy = p[i + 10] - p[i + 1],
+        uz = p[i + 11] - p[i + 2];
+      const vx = p[i + 18] - p[i],
+        vy = p[i + 19] - p[i + 1],
+        vz = p[i + 20] - p[i + 2];
+      let nx = uy * vz - uz * vy,
+        ny = uz * vx - ux * vz,
+        nz = ux * vy - uy * vx;
+      const side = nx * (c.x - p[i]) + ny * (c.y - p[i + 1]) + nz * (eyeZ - p[i + 2]) < 0 ? -1 : 1;
+      const inv = side / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+      nx *= inv;
+      ny *= inv;
+      nz *= inv;
+      if (
+        normals &&
+        normals[i / 3] ** 2 + normals[i / 3 + 1] ** 2 + normals[i / 3 + 2] ** 2 > 0.5
+      ) {
+        const j = i / 3;
+        const sign = nx * normals[j] + ny * normals[j + 1] + nz * normals[j + 2] < 0 ? -1 : 1;
+        nx = (sign * (normals[j] + normals[j + 3] + normals[j + 6])) / 3;
+        ny = (sign * (normals[j + 1] + normals[j + 4] + normals[j + 7])) / 3;
+        nz = (sign * (normals[j + 2] + normals[j + 5] + normals[j + 8])) / 3;
+      }
+      const prop = p[i + 8] * 4;
+      const opaque = 1 - light.surfaces[prop + 2];
+      const sky = Math.max(0, ny + 0.34 * nz),
+        top = Math.max(0, nz);
+      diffuse =
+        1 + opaque * (night ? -0.23 + 0.24 * top + 0.18 * sky : -0.22 + 0.16 * top + 0.25 * sky);
+      beam = night ? 0 : opaque * Math.max(0, nx * light.slope[0] + ny + nz * light.slope[1]);
+      strength = (warm ? 1.54 : 0.79) * (light.surfaces[prop + 3] < 0 ? 0.38 : 1);
+    }
     function project(a) {
       const f = 1 / a[2];
       a[0] = w * 0.5 + a[0] * lens * f;
@@ -217,8 +278,27 @@ function software(canvas) {
           const tx = (a[6] * fa + b[6] * fb + d[6] * fd) * width,
             ty = (a[7] * fa + b[7] * fb + d[7] * fd) * width;
           const q = 4 * ((Math.floor(ty) & mask) * width + (Math.floor(tx) & mask));
-          for (let k = 0; k < 3; k++)
-            pixels[i * 4 + k] = tex[q + k] * (a[k + 3] * fa + b[k + 3] * fb + d[k + 3] * fd);
+          let direct = 0;
+          if (beam > 0.001) {
+            const f = 1 / z,
+              side = ((x - w * 0.5) * f) / lens,
+              up = ((h * 0.5 - y) * f) / lens;
+            const along = ct * f - st * up;
+            const sky = visibility(
+              light,
+              c.x + co * side + si * along,
+              c.y - si * side + co * along,
+              eyeZ + ct * up + st * f,
+            );
+            direct = sky * beam * strength;
+          }
+          for (let k = 0; k < 3; k++) {
+            const base = tex[q + k] * (a[k + 3] * fa + b[k + 3] * fb + d[k + 3] * fd);
+            const intensity = diffuse + direct * (1 - k * (warm ? 0.24 : 0.04));
+            const value = base * intensity;
+            pixels[i * 4 + k] =
+              value > 200 && direct > 0 ? 200 + (55 * (value - 200)) / (value - 145) : value;
+          }
         }
       }
     }
@@ -238,6 +318,7 @@ function software(canvas) {
         for (let k = 3; k < 8; k++) v[k] = vertices[off + k];
       }
       if (!visible) continue;
+      if (light) shade(i);
       const map = layers[vertices[i + 8]];
       if (visible === 3) {
         project(points[0]);
@@ -284,6 +365,6 @@ export function roomRenderer(canvas) {
     );
     if (canvas.width !== Math.round(w * dpr)) canvas.width = Math.round(w * dpr);
     if (canvas.height !== Math.round(h * dpr)) canvas.height = Math.round(h * dpr);
-    render(scene, cam, Math.max(canvas.width * 0.549, canvas.height * 0.678));
+    render(scene, cam, (cam.lens ?? 1) * Math.max(canvas.width * 0.549, canvas.height * 0.678));
   };
 }

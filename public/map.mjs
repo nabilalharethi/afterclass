@@ -1,3 +1,4 @@
+import { backdrops, fitBackdrop, paintFigures } from "./fixed.mjs";
 import { position, frame as snapshot, stops, starts } from "./simulation.mjs";
 import { elevation, camera, renderer } from "./model.mjs";
 import { streetMap } from "./streets.mjs";
@@ -23,10 +24,15 @@ export function setupMap(data, routes, select) {
   if (!gl) {
     for (const id of ["flat", "left", "right", "north"]) $(id).disabled = true;
     $("flat").textContent = "2D";
-    for (const n of ["square", "eye"])
-      $("view").querySelector('[value="' + n + '"]').disabled = true;
     $("light").hidden = true;
   }
+  const background = backdrops(
+    () => schedule(true),
+    (name) => {
+      $("view").querySelector('[value="' + name + '"]').disabled = true;
+      if ($("view").value === name) go("UB");
+    },
+  );
   const base = document.createElement("canvas"),
     local = document.createElement("canvas");
 
@@ -68,22 +74,29 @@ export function setupMap(data, routes, select) {
     schedule(true);
   }
   function go(name) {
-    if (!gl && ["square", "eye"].includes(name)) name = "UB";
+    if (!gl && $("view").querySelector('[value="' + name + '"]')?.disabled) name = "UB";
     const [x, y, width, tilt, angle] = presets()[name];
     c.square = name === "square" || name === "eye";
     c.x = x;
     c.y = y;
     c.span = width * Math.max(name === "campus" ? 0.83 : 0.72, Math.min(1.7, (w / h) * 0.74));
     if (c.square) c.span = width * Math.min(1, Math.max(0.5, w / h));
-    c.angle = gl ? angle : 0;
-    c.tilt = gl ? tilt : 0;
+    c.angle = gl || c.square ? angle : 0;
+    c.tilt = gl || c.square ? tilt : 0;
+    c.fixed = !gl && c.square;
+    $("tools").hidden = c.fixed;
+    if (c.fixed) $("light").value = "warm";
+    labels.style.cursor = c.fixed ? "default" : "";
+    labels.style.touchAction = c.fixed ? "pan-y" : "";
     $("view").value = name;
     $("flat").textContent = c.tilt ? "2D" : gl ? "3D" : "2D";
     $("labels").setAttribute(
       "aria-label",
-      c.square
-        ? "Library square, illustrative 3D view. Drag or use arrows to orbit. Plus and minus zoom. Student routes shows the final approach to the library."
-        : "Linnaeus University campus in Växjö. Arrow keys move the map, plus and minus zoom, Q and E rotate. Select a building label to inspect arrivals.",
+      c.fixed
+        ? "Illustrative library square, fixed camera. Use the timeline to replay the final approach."
+        : c.square
+          ? "Library square, illustrative 3D view. Drag or use arrows to orbit. Plus and minus zoom. Student routes shows the final approach to the library."
+          : "Linnaeus University campus in Växjö. Arrow keys move the map, plus and minus zoom, Q and E rotate. Select a building label to inspect arrivals.",
     );
     $("view").dispatchEvent(new Event("locationchange"));
     schedule(true);
@@ -93,7 +106,10 @@ export function setupMap(data, routes, select) {
     ctx.clearRect(0, 0, w, h);
     const layer = $("layer").value,
       info = snapshot(plan, time);
-    if (c.square) gl.walkers(layer === "routes" ? plan.people : [], routes, time);
+    if (c.fixed) {
+      if (layer === "routes" && background($("view").value).naturalWidth)
+        paintFigures(ctx, cam, z, plan.people, routes, time, w, h);
+    } else if (c.square) gl.walkers(layer === "routes" ? plan.people : [], routes, time);
     targets = [];
     const destColor = (d) =>
       !plan.totals[d].capacity
@@ -236,6 +252,27 @@ export function setupMap(data, routes, select) {
   let flatSurface;
   function paint() {
     if (!w || !state) return;
+    if (c.fixed) {
+      const image = background($("view").value);
+      fallback.setTransform(dpr, 0, 0, dpr, 0, 0);
+      fallback.fillStyle = "#e9ece8";
+      fallback.fillRect(0, 0, w, h);
+      if (!image.naturalWidth) {
+        cam = undefined;
+        targets = [];
+        ctx.clearRect(0, 0, w, h);
+        fallback.fillStyle = "#34485a";
+        fallback.font = "14px Arial";
+        fallback.fillText("Loading library square…", w / 2 - 77, h / 2);
+        return;
+      }
+      const fit = fitBackdrop(w, h, image.naturalWidth / image.naturalHeight);
+      c.span = fit.span;
+      cam = camera(w, h, c, z);
+      fallback.drawImage(image, fit.x, fit.y, fit.width, fit.height);
+      annotate();
+      return;
+    }
     cam = camera(w, h, c, z, !gl);
     if (gl) {
       if (flatSurface !== !c.tilt) {
@@ -269,7 +306,7 @@ export function setupMap(data, routes, select) {
     ground(t, x, y, size, res, !gl || !c.tilt);
   }
   function detail() {
-    if (c.span >= 4600 || !state) return;
+    if (c.fixed || c.span >= 4600 || !state) return;
     const size = c.square ? 112 : Math.round(c.span * Math.max(1.7, (h / w) * 2.15));
     if (size > 8400) return;
     if (
@@ -303,6 +340,7 @@ export function setupMap(data, routes, select) {
     annotateIfReady();
   }
   function annotateIfReady() {
+    if (frame) return;
     if (cam && plan) annotate();
     else schedule(true);
   }
@@ -315,7 +353,7 @@ export function setupMap(data, routes, select) {
     }
   }
   function zoom(f, x = w / 2, y = h / 2) {
-    if (!cam) return;
+    if (!cam || c.fixed) return;
     if (c.square) {
       c.span = clamp(c.span * f, 20, 76);
       schedule();
@@ -335,6 +373,7 @@ export function setupMap(data, routes, select) {
     schedule();
   }
   function pan(dx, dy) {
+    if (c.fixed) return;
     if (c.square) return orbit(dx * 0.006, dy * 0.005);
     const [x, y] = cam.ground(w / 2 - dx, h / 2 - dy);
     c.x = clamp(x, 6180, 7140);
@@ -386,13 +425,14 @@ export function setupMap(data, routes, select) {
   labels.addEventListener(
     "wheel",
     (e) => {
+      if (c.fixed) return;
       e.preventDefault();
       zoom(Math.exp(clamp(e.deltaY * 0.0018, -0.4, 0.4)), e.offsetX, e.offsetY);
     },
     { passive: false },
   );
   labels.onkeydown = (e) => {
-    if (!cam) return;
+    if (!cam || c.fixed) return;
     const fn = {
       ArrowLeft: () => pan(70, 0),
       ArrowRight: () => pan(-70, 0),

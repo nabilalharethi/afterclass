@@ -139,3 +139,49 @@ test("Rewinding reproduces each articulated pose without changing the solver", (
   assert.deepEqual(first, vertices(40));
   assert.deepEqual(before, plan);
 });
+
+test("Fixed camera and animated projection align after portrait and wide crops", async () => {
+  const { fitBackdrop } = await import("../public/fixed.mjs");
+  const c = { square: true, x: 6617, y: 7727, span: 61, tilt: 1.7, angle: -0.3 };
+  const source = camera(1415, 1080, c, z);
+  for (const [w, h] of [
+    [320, 420],
+    [1150, 600],
+    [420, 420],
+  ]) {
+    const fit = fitBackdrop(w, h, 1415 / 1080);
+    const target = camera(w, h, { ...c, span: fit.span }, z);
+    for (const [x, y] of [
+      [6617, 7727],
+      [6639, 7730],
+      [6627, 7731],
+      [6625, 7756],
+    ]) {
+      const [u, v] = source.project(x, y),
+        [a, b] = target.project(x, y);
+      assert.ok(Math.abs(a - (fit.x + (u * fit.width) / 1415)) < 1e-7);
+      assert.ok(Math.abs(b - (fit.y + (v * fit.height) / 1080)) < 1e-7);
+    }
+  }
+});
+test("Fixed view draws the same body sections as the WebGL mesh", () => {
+  const figure = onSquare(run.plans.coordinated.people, routes, 40)[0];
+  const sun = [-1.83, 0.92, 1];
+  const mesh = [],
+    rings = [];
+  student((a, b, c) => mesh.push([a, b, c]), figure, z, sun);
+  student(
+    () => {},
+    figure,
+    z,
+    sun,
+    (_, a, b) => rings.push([a, b]),
+  );
+  const surface = rings.flatMap(([a, b]) =>
+    a.flatMap((p, i) => {
+      const j = (i + 1) % a.length;
+      return [p, a[j], b[i], b[i], a[j], b[j]];
+    }),
+  );
+  assert.deepEqual(surface, mesh.slice(0, -6));
+});

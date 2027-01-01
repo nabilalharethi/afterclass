@@ -2,13 +2,21 @@
 
 **Can a good recommendation create its own crowd?**
 
-[Open the 3D campus](https://www.nabil.se/research/afterclass/index.html) · [Inside the library](https://www.nabil.se/research/afterclass/index.html#v2/96/mixed/typical/none/100/coordinated/campus/routes/85/inside/UB/all) · [Seat forecast](https://www.nabil.se/research/afterclass/index.html#v2/96/mixed/typical/none/100/coordinated/campus/routes/135/forecast/UB/all) · [Read the case study](https://www.nabil.se/projects/afterclass) · [Data and method](DATA.md)
+[Open the 3D campus](https://www.nabil.se/research/afterclass/index.html) · [Library square at eye level](https://www.nabil.se/research/afterclass/index.html#v3/96/mixed/typical/none/100/coordinated/eye/routes/40/warm/1) · [Inside the library](https://www.nabil.se/research/afterclass/index.html#v2/96/mixed/typical/none/100/coordinated/campus/routes/85/inside/UB/all) · [Seat forecast](https://www.nabil.se/research/afterclass/index.html#v2/96/mixed/typical/none/100/coordinated/campus/routes/135/forecast/UB/all) · [Read the case study](https://www.nabil.se/projects/afterclass) · [Data and method](DATA.md)
 
 ![A 3D view of the Växjö campus with routes from lectures to three study areas](preview.webp)
 
 A lecture ends at noon. Ninety-six students need somewhere to study. The library has the most free seats. What happens when everyone gets that recommendation?
 
 AfterClass replays this decision at Linnaeus University's Växjö campus. Paths come from a real map. People, schedules and seat counts are simulated. This is an independent research prototype by Nabil Al-Harethi.
+
+## See the library up close
+
+Choose **Watch library arrivals** to jump to the busiest part of the approach for your scenario. Select **Eye level** to stand in the square. Drag to look around or use the arrow keys. Pause, rewind, then choose **Go inside** to see how many desks are still free at that instant.
+
+![Simulated walkers approaching the glazed library façade at low sun](library-square.webp)
+
+At 12:00:40 in the default experiment, 16 students from H are on the approach. Only those in the camera’s field of view appear here. The totals below the map cover the whole campus. The three lighting presets are illustrative and independent of replay time. Pick **Campus model** for a clear architectural view. The square requires WebGL 2.
 
 ## Try it in a minute
 
@@ -73,6 +81,7 @@ Try “Send 120 students from K and close building G.” **Review changes** send
 - [Simulation](public/simulation.mjs) computes network distances, assignments and seat outcomes. The browser, CLI and local API share this code.
 - [Forecast](public/forecast.mjs) estimates arrivals and [the chart](public/outlook.mjs) compares them with the replay. [Interiors](public/interior.mjs) assigns the same counts to desks for display.
 - [Campus rendering](public/map.mjs) draws the routes and labels. [WebGL geometry](public/model.mjs) and [ground layers](public/streets.mjs) adapt the map renderer from [Walkspan](https://github.com/nabilalharethi/portfolio/tree/03ba4f2dcfeed2efdddcf50ecd6e6066a56eb5d9/public/research/walkspan).
+- [Library geometry](public/architecture.mjs), [lighting](public/lighting.mjs) and [walkers](public/walkers.mjs) render the square from the same outdoor replay. [Model sources and limits](DATA.md#library-square).
 - [Local server](server.mjs) serves the app and [simulation and forecast APIs](DATA.md#local-api) on loopback. [AI service](ai.ts) validates proposals.
 - [Tests](tests/simulation.test.mjs) check route distances, assignment optimality on small cases, capacity, replay consistency and the model boundary.
 

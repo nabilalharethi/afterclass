@@ -1,3 +1,4 @@
+import { libraryPoint } from "./architecture.mjs";
 // The same projected paths drive both the 3D terrain material and flat mode.
 export function streetMap(data, blocks) {
   const xy = (n) => [data.nodes[n * 2], data.nodes[n * 2 + 1]];
@@ -54,9 +55,25 @@ export function streetMap(data, blocks) {
     if (dense || (n === 68 && rand() < 0.25) || (n === 0 && rand() < 0.135))
       trees.push([x, y, 3 + rand() * (dense ? 5 : 3), Math.floor(rand() * 5)]);
   }
+  // Keep the new plaza clear and add a planted border outside its paths.
+  for (let i = trees.length - 1; i >= 0; i--) {
+    const [x, y] = trees[i];
+    if (x >= 6584 && x <= 6657 && y >= 7724 && y < 7758) trees.splice(i, 1);
+  }
+  for (const [x, y, r, k] of [
+    [-8, -10, 3.8, 1],
+    [3.5, -13, 2.85, 0],
+    [56, -21, 3, 2],
+    [49, -12, 3.6, 1],
+    [56, -11, 3.6, 2],
+    [67, -12, 3, 0],
+    [74, -12, 3.7, 2],
+    [-7, 6, 3, 2],
+  ])
+    trees.push([...libraryPoint(x, y), r, k]);
   const choices = ["#779261", "#849f68", "#809862", "#6e8962", "#91a673"];
   const cached = new WeakMap();
-  function surface(target, x, y, size, px) {
+  function surface(target, x, y, size, px, flat = true) {
     if (target.width !== px || target.height !== px) target.width = target.height = px;
     const g = target.getContext("2d", { alpha: false }),
       unit = size / px;
@@ -72,51 +89,78 @@ export function streetMap(data, blocks) {
     };
     g.resetTransform();
     const old = cached.get(target),
-      id = [x, y, size, px].join(",");
+      id = [x, y, size, px, flat].join(",");
     if (old?.id === id) {
       g.drawImage(old.texture, 0, 0);
       g.scale(1 / unit, 1 / unit);
       g.translate(-x, -y);
     } else {
-      g.fillStyle = "#d8dec9";
+      g.fillStyle = flat ? "#d8dec9" : "#b2c38a";
       g.fillRect(0, 0, px, px);
       g.scale(1 / unit, 1 / unit);
       g.translate(-x, -y);
       g.lineJoin = "round";
       g.lineCap = "round";
-      fill(res, "#e8e4d8");
+      fill(res, flat ? "#e8e4d8" : "#c2c6aa");
       fill(parks, "#94ac7e");
-      for (const [a, b, r, k] of trees) {
-        if (!inside(a, b)) continue;
-        if (unit > 3) {
-          g.fillStyle = choices[k];
-          g.fillRect(a - r, b - r, r * 2, r * 2);
-          continue;
+      if (!flat) {
+        g.save();
+        g.transform(1, -0.125, 0.125, 1, 6591, 7731);
+        g.fillStyle = "#c6c2b9";
+        g.fillRect(-7, -3, 75, 31);
+        for (const [x, y, w, h] of [
+          [1, 10, 14, 6],
+          [4, 18, 15, 4],
+          [32, 16, 24, 7],
+          [50, 8, 11, 7],
+        ]) {
+          g.fillStyle = "#d8d5ca";
+          g.fillRect(x - 0.28, y - 0.28, w + 0.56, h + 0.56);
+          g.fillStyle = "#849e5b";
+          g.fillRect(x, y, w, h);
         }
-        g.fillStyle = "rgba(34,58,43,.23)";
-        g.beginPath();
-        g.arc(a + 5, b + 3, r, 0, Math.PI * 2);
-        g.fill();
-        g.fillStyle = choices[k];
-        g.beginPath();
-        g.arc(a, b, r, 0, Math.PI * 2);
-        g.fill();
+        g.restore();
       }
+      if (flat)
+        for (const [a, b, r, k] of trees) {
+          if (!inside(a, b)) continue;
+          if (unit > 3) {
+            g.fillStyle = choices[k];
+            g.fillRect(a - r, b - r, r * 2, r * 2);
+            continue;
+          }
+          g.fillStyle = "rgba(34,58,43,.23)";
+          g.beginPath();
+          g.arc(a + 5, b + 3, r, 0, Math.PI * 2);
+          g.fill();
+          g.fillStyle = choices[k];
+          g.beginPath();
+          g.arc(a, b, r, 0, Math.PI * 2);
+          g.fill();
+        }
       stroke(water, "#b5c3a5", 17);
       fill(water, "#87b8c5");
       stroke(water, "#79acb8", 5);
       for (let k = 0; k < 3; k++) {
         const w = [2.5, 5.3, 9][k];
-        stroke(streets[k], "#acaca4", w + Math.max(1.7, unit * 0.7));
-        stroke(streets[k], k === 0 ? "#f6f2e7" : "#fffdf9", w);
+        stroke(
+          streets[k],
+          flat ? "#acaca4" : "#aeaba1",
+          w + Math.max(flat ? 1.7 : 0.6, unit * 0.7),
+        );
+        stroke(
+          streets[k],
+          flat ? (k === 0 ? "#f6f2e7" : "#fffdf9") : ["#e6e1d7", "#c9c7c1", "#91979a"][k],
+          w,
+        );
       }
       let shade = new Path2D(),
         roofs = new Path2D(),
         count = 0;
       function flush() {
-        fill(shade, "rgba(39,44,52,.37)");
+        if (flat) fill(shade, "rgba(39,44,52,.37)");
         stroke(roofs, "rgba(58,58,51,.13)", 3);
-        fill(roofs, "#b4afa4");
+        if (flat) fill(roofs, "#b4afa4");
         shade = new Path2D();
         roofs = new Path2D();
         count = 0;

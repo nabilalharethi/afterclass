@@ -3,12 +3,13 @@ import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { researchAI } from "./ai.ts";
 import { valid, network, compare } from "./public/simulation.mjs";
+import { forecaster, inputs, step, horizon, trials } from "./public/forecast.mjs";
 const types = {
   "index.html": "text/html",
   "map.css": "text/css",
   "campus.bin": "application/octet-stream",
   ...Object.fromEntries(
-    ["app", "map", "model", "simulation", "streets"].map((n) => [
+    ["app", "map", "model", "simulation", "streets", "forecast", "interior", "outlook"].map((n) => [
       n + ".mjs",
       "text/javascript",
     ]),
@@ -16,17 +17,17 @@ const types = {
 };
 const asset = (n) => readFile(new URL("./public/" + n, import.meta.url));
 const routes = network(JSON.parse(gunzipSync(await asset("campus.bin"))));
+const predict = forecaster(routes);
 const port = Number(process.env.PORT || 4173);
 const origin = "http://127.0.0.1:" + port;
 createServer(async (req, res) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   try {
-    if (req.headers.host !== new URL(origin).host)
-      return res.writeHead(403).end();
+    if (req.headers.host !== new URL(origin).host) return res.writeHead(403).end();
     const path = new URL(req.url, origin).pathname;
     if (
       req.method === "POST" &&
-      ["/api/simulate", "/api/research/ai"].includes(path)
+      ["/api/simulate", "/api/forecast", "/api/research/ai"].includes(path)
     ) {
       if (
         req.headers.origin !== origin ||
@@ -40,10 +41,25 @@ createServer(async (req, res) => {
         chunks.push(data);
       }
       const body = Buffer.concat(chunks);
-      if (path === "/api/simulate") {
+      if (path === "/api/simulate" || path === "/api/forecast") {
         const scenario = JSON.parse(body);
         if (!valid(scenario)) return res.writeHead(400).end();
-        const { plans, duration, followers, seats } = compare(routes, scenario);
+        const run = compare(routes, scenario);
+        const { plans, duration, followers, seats } = run;
+        if (path === "/api/forecast")
+          return res
+            .writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
+            .end(
+              JSON.stringify({
+                simulated: true,
+                policy: scenario.policy,
+                seats,
+                step,
+                horizon,
+                trials,
+                forecast: predict(inputs(run, scenario.policy)),
+              }),
+            );
         const summary = Object.fromEntries(
           Object.entries(plans).map(([k, { people, ...plan }]) => [k, plan]),
         );
@@ -74,18 +90,14 @@ createServer(async (req, res) => {
         .end(await answer.text());
     }
     const name = path === "/" ? "index.html" : path.slice(1);
-    if (req.method !== "GET" || !Object.hasOwn(types, name))
-      return res.writeHead(404).end();
+    if (req.method !== "GET" || !Object.hasOwn(types, name)) return res.writeHead(404).end();
     const file = await asset(name);
     res
       .writeHead(200, {
-        "Content-Type":
-          types[name] + (name.endsWith(".bin") ? "" : "; charset=utf-8"),
+        "Content-Type": types[name] + (name.endsWith(".bin") ? "" : "; charset=utf-8"),
       })
       .end(file);
   } catch {
     res.writeHead(400).end();
   }
-}).listen(port, "127.0.0.1", () =>
-  console.log("AfterClass running at " + origin),
-);
+}).listen(port, "127.0.0.1", () => console.log("AfterClass running at " + origin));

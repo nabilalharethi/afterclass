@@ -6,6 +6,7 @@ import { valid, network, compare } from "./public/simulation.mjs";
 import { forecaster, inputs, step, horizon, trials } from "./public/forecast.mjs";
 const types = {
   "index.html": "text/html",
+  "pilot.html": "text/html",
   "map.css": "text/css",
   "campus.bin": "application/octet-stream",
   ...Object.fromEntries(

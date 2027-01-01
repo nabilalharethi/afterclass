@@ -203,6 +203,7 @@ const sources = `<h3>AfterClass · Växjö campus</h3>
 <p>Everyone who ignores the suggestion goes to the nearest open building. Seats go to the first arrivals. No one leaves or tries again. Walking speeds vary between 60 and 90 m/min, with departures in the first 45 seconds. The same seeded group is used in each comparison.</p>
 <p>Hypothetical free seats in the library, B and G respectively are 50/30/40 on quiet days, 35/21/28 on typical days and 20/12/16 in exam week. Closing a destination removes its capacity. All seats are modeled as interchangeable.</p>
 ${roomText}${modelText}
+<p><a href="pilot.html" target="_blank" rel="noopener">Open the arrival worksheet</a> to test a proposed walk with synthetic practice data or aggregate counts.</p>
 <h3>Data and limits</h3>
 <p><a href="https://www.lnu.se/en/student/during-your-studies/bookable-work-places/">Linnaeus University study spaces</a> · <a href="https://www.lnu.se/en/library/about-the-library/study-environment/">Library study zones</a>. Consult university services for actual spaces and booking rules.</p>
 <p>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, January 2027, <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>. <a href="campus.bin" download>Download the derived database</a>. The paths are shortest outdoor walks between approximate meeting points. Building details, heights and trees are illustrative. No indoor or accessibility routing.</p>
@@ -587,7 +588,7 @@ function save() {
  <h1>AfterClass · Växjö campus simulation</h1><p>${params}</p>
  <table><tr><th>Plan</th><th>Seated</th><th>Missed</th><th>Mean walk</th></tr>${rows}</table>
  <img src="${viewImage()}" alt="AfterClass simulation view"><p>${$("clock").value} · ${caption()}</p>
- ${sources.replace(/<a href="campus.bin".*?<\/a>\./, "")}</html>`,
+ ${sources.replace('href="pilot.html"', 'href="https://www.nabil.se/research/afterclass/pilot.html"').replace(/<a href="campus.bin".*?<\/a>\./, "")}</html>`,
       "text/html",
     );
   };

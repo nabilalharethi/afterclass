@@ -42,6 +42,10 @@ The model learns travel times from 4,096 synthetic walks. At noon it samples 256
 
 In a test with everyone following advice, the forecast was off by **1.14 seats** on average while spaces were filling. A simple fixed-speed estimate missed by **4.19 seats**. Both methods used the same advice. These figures come from 701 observations in a simulation. Real campus accuracy remains unknown. [See the benchmark, including partial adoption](DATA.md#testing-the-forecast).
 
+## Try a walking trial
+
+[Open the pilot worksheet](https://www.nabil.se/research/afterclass/pilot.html) and select **Try practice data**. The worksheet compares two forecasts with cumulative arrivals at three checkpoints. Practice data are simulated. The blank version supports a proposed 18-person walk and accepts aggregate counts only. You can also open `public/pilot.html` offline and export the comparison as CSV. [Read the proposed protocol](PILOT.md).
+
 ## Run locally
 
 Use Node.js 24. No package installation or API key is needed for the simulation.

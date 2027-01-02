@@ -64,6 +64,14 @@ export function approach(room, seat = -1, view = false) {
       pitch: -0.442,
       lens: 3.8,
     };
+  if (view === "close")
+    return {
+      x: x - side * 0.54,
+      y: y + 0.73,
+      yaw: Math.PI - side * 0.404,
+      pitch: -0.27,
+      lens: 2.45,
+    };
   if (view)
     return {
       x: x - side * 0.64,

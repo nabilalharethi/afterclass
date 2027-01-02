@@ -31,6 +31,7 @@ const types = {
       "architecture",
       "lighting",
       "walkers",
+      "attire",
       "motion",
       "portrait",
       "fixed",

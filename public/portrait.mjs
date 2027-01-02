@@ -6,11 +6,11 @@ export function features(id) {
   return {
     index,
     skin: [0xe7b79a, 0xb97f5d, 0x905e46, 0xe3ad8b][index],
-    hair: [0x63442d, 0x35261f, 0x271e1e, 0x292124][index],
+    hair: [0x574032, 0x35261f, 0x271e1e, 0x292124][index],
   };
 }
 
-export function portrait(id, point, vertex, layer) {
+export function portrait(id, point, vertex, layer, close = false) {
   const { index, skin, hair } = features(id);
   const tilt = 0.29 + (id % 5) * 0.043,
     yaw = ((id % 7) - 3) * 0.071;
@@ -23,7 +23,7 @@ export function portrait(id, point, vertex, layer) {
     const dx = x - 0.068,
       dz = z - 1.6;
     const a = dx * c + dz * s;
-    return point(0.068 + a * cy - y * sy, a * sy + y * cy, 1.24 + dz * c - dx * s);
+    return point(0.068 + a * cy - y * sy, a * sy + y * cy, 1.254 + dz * c - dx * s);
   }
   function patch(rows, cols, fn) {
     let last;
@@ -42,7 +42,7 @@ export function portrait(id, point, vertex, layer) {
   // nose projection and half of the source image span at this height.
   const profile = [
     [0.006, 0.068, 0.084, 0.072, 0, 0.303],
-    [0.15, 0.075, 0.106, 0.085, 0, 0.335],
+    [0.15, 0.075, 0.097, 0.07, 0, 0.304],
     [0.315, 0.077, 0.111, 0.089, 0.001, 0.346],
     [0.414, 0.075, 0.108, 0.089, 0.007, 0.351],
     [0.49, 0.075, 0.11, 0.088, 0.011, 0.351],
@@ -127,32 +127,86 @@ export function portrait(id, point, vertex, layer) {
     if (index % 2 === 0)
       oval(0.067, sign * 0.095, 1.594, 0.004, 0.004, 0.005, 0xe9c07b, layer.metal);
   }
-  // Uneven hairline around the temples and nape, with tapered locks.
+  // Comb locks from an off-centre part over the skull. Follow the volume
+  // with tangent ribbons so the silhouette also changes in profile.
   const curly = index === 2,
-    long = index === 0 || index === 2;
-  oval(0.069, 0, 1.698, 0.099, 0.085, 0.081, hair, layer.hair, 9, 24);
-  patch(13, 40, (i, u) => {
-    const t = u * tau;
-    const limit =
-      1.48 - 0.65 * Math.cos(t) + 0.051 * Math.sin(5 * t + id) + 0.024 * Math.sin(11 * t);
-    const v = i / 13,
-      a = v * limit;
-    const grain = (curly ? 0.012 : 0.005) * Math.sin(t * 13 + id + v * 6) * Math.sin(a);
-    const radius = (long ? 1.03 : 1) + grain * 6;
-    const p = position(
-      0.068 + Math.cos(t) * Math.sin(a) * (0.131 + grain),
-      0.103 * Math.sin(t) * Math.sin(a) * radius,
-      1.628 + 0.163 * Math.cos(a) + grain,
+    long = index === 0 || curly;
+  const radius = curly ? 0.113 : 0.104;
+  const wave = (t, a) => Math.sin(9 * t + 2 * a + id) * Math.sin(a);
+  function line(t) {
+    return 1.47 - 0.49 * Math.cos(t) + 0.03 * Math.cos(4 * t + id) + 0.014 * Math.sin(13 * t);
+  }
+  function scalp(a, t, lift) {
+    const s = Math.sin(a);
+    const q = lift + (curly ? 0.008 : 0.002) * wave(t, a);
+    return position(
+      0.067 + Math.cos(t) * s * (0.124 + 0.016 * Math.max(0, Math.cos(t)) ** 2 + q),
+      (radius + q) * s * Math.sin(t),
+      1.621 + (0.149 + q) * Math.cos(a),
     );
-    return [
-      ...p,
-      hair,
-      1.27 + 0.26 * Math.cos(a) + 0.11 * Math.sin(t * 19 + v * 3),
-      u * 2,
-      v,
-      layer.hair,
-    ];
+  }
+  patch(13, 40, (i, u) => {
+    const t = tau * u,
+      v = i / 13,
+      a = v * line(t);
+    const p = scalp(a, t, 0);
+    return [...p, hair, 0.89 + 0.18 * Math.cos(a) + 0.11 * wave(t, a), u * 2, v, layer.hair];
   });
+  // Each lock starts on the part and fans back under the ponytail or
+  // down toward the temple. The lower edge splits into irregular tips.
+  const locks = close ? 22 : 9;
+  for (const sign of [-1, 1]) {
+    for (let i = 0; i < locks; i++) {
+      const q = (i + 0.45) / locks;
+      const root = 0.98 - 2.16 * q;
+      const shade = 1 + 0.09 * Math.cos(3.2 * i + sign) + 0.05 * Math.cos(12 * q);
+      const turn = sign * 0.12 * Math.sin(6 * q + id);
+      const samples = close ? 14 : 7;
+      patch(samples, close ? 4 : 2, (j, u) => {
+        const v = j / samples;
+        const span = (u - 0.5) * (close ? 0.169 : 0.38) * (1 - 0.83 * v ** 6);
+        const angle = root + span - 0.76 * v ** 1.45 + 0.12 * Math.sin(3.14 * v + turn);
+        const side = 0.13 * Math.cos(root) + sign * (1.53 + 0.15 * Math.sin(i * 8 + id)) * v;
+        const x = Math.sin(angle) * Math.cos(side),
+          y = Math.sin(side),
+          z = Math.cos(angle) * Math.cos(side);
+        const t = Math.atan2(y, x);
+        const a = Math.min(Math.acos(z), line(t) + v ** 4 * (0.064 + 0.08 * Math.sin(i * 13)));
+        const ridge = Math.sin(Math.PI * u);
+        const wave = 0.0017 * Math.sin(6 * q + 8 * v + sign) + 0.001 * Math.cos(21 * v + q * 7);
+        const lift = 0.0004 + wave + 0.003 * ridge + 0.004 * Math.sin(3.14 * v) - 0.005 * v ** 9;
+        const p = scalp(a, t, lift);
+        return [
+          ...p,
+          hair,
+          shade * (0.93 + 0.18 * ridge + 0.07 * Math.cos(v * 6 + q)),
+          0.11 * u + q,
+          v,
+          layer.hair,
+        ];
+      });
+    }
+    // Tapered flyaways in front of the ears.
+    if (long)
+      for (let k = 0; k < (close ? 7 : 2); k++) {
+        const end = 1.593 - 0.047 * Math.sin(k * 1.7 + 0.3);
+        patch(10, 2, (j, u) => {
+          const v = j / 10;
+          const x = 0.14 - 0.033 * Math.sin(v * 2) + 0.005 * Math.sin(k * 5 + v * 6) + 0.012 * v;
+          const y = 0.058 + 0.03 * Math.sin(v * 1.75) + 0.0016 * k + 0.005 * Math.sin(v * 3.1);
+          const w = (0.0035 - 0.00038 * k) * (1 - v * 0.97);
+          const p = position(x + w * (u - 0.5), sign * y, 1.716 + (end - 1.716) * v);
+          return [
+            ...p,
+            hair,
+            0.93 + 0.28 * Math.sin(u * Math.PI) + 0.08 * Math.sin(k),
+            0.02 * u,
+            v,
+            layer.hair,
+          ];
+        });
+      }
+  }
   if (long) {
     if (id % 3 === 0 || curly) {
       oval(-0.052, 0, 1.704, 0.071, 0.074, 0.073, hair, layer.hair);
@@ -172,17 +226,20 @@ export function portrait(id, point, vertex, layer) {
           );
     } else {
       oval(-0.057, 0, 1.591, 0.049, 0.054, 0.047, 0x302525);
-      patch(10, 14, (j, u) => {
-        const t = j / 10,
-          r = 0.014 + 0.041 * Math.sin(Math.PI * t) ** 0.54;
+      patch(14, 24, (j, u) => {
+        const t = j / 14,
+          r =
+            (0.022 + 0.031 * Math.sin(Math.PI * t) ** 0.54) *
+            (1 - 0.71 * t ** 4) *
+            (1 + 0.12 * Math.sin(u * tau * 7 + 4 * t));
         return [
           ...position(
             -0.057 - 0.12 * t + r * 0.74 * Math.cos(u * tau),
             0.035 * Math.sin(t * 4) + r * Math.sin(u * tau),
-            1.6 - 0.295 * t,
+            1.6 - 0.276 * t + 0.014 * Math.cos(9 * tau * u) * t ** 5,
           ),
           hair,
-          1.2 + 0.22 * Math.sin(12 * u + 2 * t),
+          1.01 + 0.17 * Math.sin(24 * u + 2 * t),
           u,
           t,
           layer.hair,

@@ -68,12 +68,28 @@ export function materials(room, light) {
     },
     26,
   );
+  // Corded neckline and cuffs use a tighter repeat than the main knit.
+  const rib = layer(
+    "#d4d2d0",
+    (g) => {
+      for (let i = 0; i < 512; i += 8) {
+        g.fillStyle = "#939494";
+        g.fillRect(i, 0, 1.6, 512);
+        g.fillStyle = "#fff";
+        g.fillRect(i + 3, 0, 1.6, 512);
+        g.fillStyle = "#ffffff55";
+        for (let j = 0; j < 512; j += 5) g.fillRect(i + 2, j, 4, 2);
+      }
+    },
+    20,
+  );
+  const skin = layer("#f8f3f1", () => {}, 6);
   const hair = layer(
-    "#e9e9e9",
+    "#cecbc9",
     (g) => {
       for (let i = 0; i < 640; i++) {
         const x = rand() * 512;
-        g.strokeStyle = i % 3 ? "#46424046" : "#ffffffee";
+        g.strokeStyle = i % 3 ? "#372b2678" : "#ffffffd0";
         g.lineWidth = rand() * 2.2;
         g.beginPath();
         g.moveTo(x, 0);
@@ -394,6 +410,8 @@ export function materials(room, light) {
     lamp,
     metal,
     knit,
+    rib,
+    skin,
     hair,
     faces,
     oak,

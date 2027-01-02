@@ -39,6 +39,11 @@ export function paintFigures(ctx, cam, z, people, routes, time, w, h, eye) {
     ctx.fillStyle = color;
     ctx.fill();
   };
+  // The baked square uses low sun. Combine all projected sections into a
+  // single fill so overlapping limbs cast only one layer of shade.
+  const sun = [-1.83, 0.92, 1];
+  const walkers = [];
+  ctx.beginPath();
   for (const person of group) {
     const [x, y] = cam.project(person.x, person.y);
     if (
@@ -53,12 +58,29 @@ export function paintFigures(ctx, cam, z, people, routes, time, w, h, eye) {
     const sections = [],
       shadow = [];
     const project = (p) => cam.project(...p);
+    const ground = z(person.x, person.y);
+    const cast = ([x, y, h]) => {
+      const px = x - sun[0] * (h - ground),
+        py = y - sun[1] * (h - ground);
+      return cam.project(px, py, z(px, py));
+    };
+    let previous, projected;
     student(
       (a, b, c) => shadow.push(cam.project(a, b, c)),
       person,
       z,
-      [-1.83, 0.92, 1],
+      sun,
       (col, a, b) => {
+        const lower = a === previous ? projected : a.map(cast);
+        previous = b;
+        projected = b.map(cast);
+        const outline = lower.concat(projected);
+        if (outline.every(([u, v]) => Number.isFinite(u + v))) {
+          const hull = silhouette(outline);
+          ctx.moveTo(hull[0][0], hull[0][1]);
+          for (let j = 1; j < hull.length; j++) ctx.lineTo(hull[j][0], hull[j][1]);
+          ctx.closePath();
+        }
         const points = a.concat(b);
         const distance = points.reduce(
           (s, [x, y, z]) => s + depth({ x, y }) * cam.st + z * cam.ct,
@@ -67,6 +89,11 @@ export function paintFigures(ctx, cam, z, people, routes, time, w, h, eye) {
         sections.push({ col, distance, shape: silhouette(points.map(project)) });
       },
     );
+    walkers.push({ sections, shadow });
+  }
+  ctx.fillStyle = "#29314752";
+  ctx.fill();
+  for (const { sections, shadow } of walkers) {
     const [[x0, y0], [x1, y1], [x2, y2]] = shadow;
     if (shadow.flat().every(Number.isFinite)) {
       ctx.save();

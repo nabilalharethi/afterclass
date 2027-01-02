@@ -27,7 +27,32 @@ float cloud(vec2 p) {
   return .47*grain(p)+.26*grain(p*2.15)+.17*grain(p*4.32)+.1*grain(p*10.4);
 }
 vec3 haze(float mode) {
-  return mode==1. ? vec3(1.,.839,.657) : mode==2. ? vec3(.83,.86,.89) : vec3(.83,.89,.93);
+  return mode==1. ? vec3(1.,.844,.666) : mode==2. ? vec3(.83,.86,.89) : vec3(.83,.89,.93);
+}
+// Cloud coordinates depend on the world ray, keeping the sky and its
+// reflected image together through a full orbit or a change of lens.
+vec3 atmosphere(vec3 ray, vec3 light) {
+  bool warm=light.z==1., overcast=light.z==2.;
+  float altitude=max(ray.z,0.);
+  float cosine=clamp(dot(ray,normalize(vec3(light.xy,1.))),0.,1.);
+  vec3 horizon=haze(light.z);
+  vec3 zenith=overcast ? vec3(.43,.50,.58) : warm ? vec3(.236,.423,.671) : vec3(.14,.41,.724);
+  float height=1.-exp(-3.85*altitude);
+  vec3 sky=mix(horizon,zenith,height);
+  vec2 chart=ray.xy/(.11+altitude);
+  vec2 p=chart*vec2(2.6,4.2)+vec2(11.,52.);
+  float layer=.71*cloud(p)+.21*cloud(p*4.2)+.08*cloud(p*13.);
+  float cover=overcast?smoothstep(.22,.67,layer):smoothstep(.505,.68,layer);
+  float rim=clamp(.65+2.*(cloud(p+light.xy*.16)-layer)+.38*cosine,.22,1.);
+  vec3 lit=warm ? vec3(1.,.896,.79) : vec3(1.,.994,.992);
+  vec3 cloudColor=mix(overcast?vec3(.49,.54,.60):vec3(.58,.65,.76),lit,rim);
+  sky=mix(sky,cloudColor,cover*smoothstep(.005,.15,altitude)*.91);
+  if(!overcast){
+    float glow=.34*pow(cosine,7.)+.39*pow(cosine,50.)+.72*pow(cosine,560.);
+    sky+=lit*glow*(1.-cover*.82);
+    sky=mix(sky,vec3(1.,1.,.97),smoothstep(.99989,.99996,cosine));
+  }
+  return sky;
 }
 `;
 export const skyVS = `#version 300 es
@@ -47,12 +72,10 @@ out vec4 outColor;
   noise +
   `
 void main(){
-  float el=atan(uv.y*angle.z*angle.w*.5)+angle.y-1.570796;
-  vec2 dir=vec2(atan(uv.x*angle.z*.5)-angle.x,el);
-  vec3 sky= light.z==2. ? vec3(.58,.65,.71) : light.z==1. ? vec3(.38,.57,.79) : vec3(.26,.55,.81);
-  float veil=smoothstep(.46,.79,.69*cloud(dir*vec2(5.,11.)+52.)+.31*cloud(dir*vec2(34.,62.)+12.));
-  sky=mix(sky,vec3(1.,.99,.98),.70*veil);
-  outColor=vec4(mix(haze(light.z),sky,smoothstep(-.05,.47,el)),1.);
+  float co=cos(angle.x), si=sin(angle.x), ct=cos(angle.y), st=sin(angle.y);
+  vec2 film=uv*vec2(1.,angle.w)*angle.z*.5;
+  vec3 ray=normalize(vec3(vec2(co,-si)*film.x-vec2(si,co)*(st+ct*film.y), st*film.y-ct));
+  outColor=vec4(atmosphere(ray, light),1.);
 }`;
 
 export const sceneVS = `#version 300 es
@@ -160,18 +183,26 @@ vec3 glazing(vec3 view,vec3 normal){
   vec2 p=vec2(r.x-r.y*.35,r.z+shift*.028);
   float trees=cloud(p*vec2(21.,15.)+37.);
   float horizon=smoothstep(-.16,.11,p.y+(trees-.5)*.37);
-  vec3 sky=mix(haze(light.z),vec3(.38,.62,.78),smoothstep(.0,.48,p.y));
-  vec3 reflection=mix(vec3(.135,.22,.21)+trees*.31,sky,horizon);
-  float opposite=smoothstep(.03,.07,-p.y+.13*trees);
-  float reflectedWindow=step(.24,fract(p.x*23.))*step(.42,fract(7.*p.y));
-  reflection=mix(reflection,mix(vec3(.51,.32,.28),vec3(.29,.39,.45),reflectedWindow),opposite*.47);
+  vec3 sky=atmosphere(r,light);
+  vec3 reflection=mix(vec3(.085,.156,.125)+trees*.24,sky,horizon);
+  // Stagger parapets and reflected window openings across the horizon.
+  float roof=.028+.094*grain(vec2(floor(p.x*6.)+.5,11.));
+  float opposite=1.-smoothstep(roof-.018,roof+.008,p.y);
+  vec2 grid=fract(vec2(p.x*26.,p.y*16.));
+  float reflectedWindow=step(.24,grid.x)*step(.36,grid.y);
+  vec3 oppositeWall=mix(vec3(.45,.32,.27),vec3(.17,.28,.36),reflectedWindow);
+  float grove=1.-smoothstep(-.086,.1,p.y+(trees-.4)*.43);
+  reflection=mix(reflection,oppositeWall,opposite*.61);
+  reflection=mix(reflection,vec3(.074,.131,.121)+trees*.205,grove*.68);
   // Hints of lit shelves and ceiling strips behind the reflected treeline.
   vec2 room=vec2(uv.x*2.+view.x*1.1,uv.y*5.+view.z*2.);
   float books=grain(vec2(floor(room.x*11.)+.5,floor(room.y)+.5));
   float shelf=seam(room,vec2(.042,.065));
   float lamps=smoothstep(.84,.9,uv.y)*(1.-smoothstep(.91,.934,uv.y))*step(.58,fract(room.x*.7));
   vec3 behind=vec3(.112,.147,.17)+vec3(.36,.245,.14)*(books+.4*shelf)*step(.32,grain(floor(uv*.5)+.5))+lamps*vec3(.85,.67,.40);
-  return mix(behind,reflection,.49+.18*uv.y+.25*(1.-abs(dot(normal,view))))+shift*.127;
+  float fresnel=pow(1.-abs(dot(normal,view)),4.);
+  vec3 pane=mix(behind,reflection,.57+.15*uv.y+.23*fresnel);
+  return pane*vec3(.85,.977,1.03)+shift*.063;
 }
 void main(){
  vec3 world=offset+center;
@@ -230,8 +261,28 @@ void main(){
  vec3 beam=light.z==1.?vec3(.68,.425,.195):vec3(.485,.418,.288);
  if(light.z==1.)fill*=.85;
  if(light.z==2.)fill=vec3(.88,.9,.925)*(.83+.16*max(0.,normal.z));
- if(kind==4.){fill+=vec3(.13,.13,.115);beam*=.60;}
+ if(kind==4.){
+   // The reflected sky already carries the illumination.
+   fill=vec3(.97,1.,1.02);
+   beam*=.10;
+ }
+ if(scal.z>.02){
+   float sky=clamp(normal.z*.5+.5,0.,1.);
+   vec3 bounced=mix(vec3(.12,.082,.057),vec3(.082,.116,.172),sky);
+   if(kind!=4.)fill=fill*(.70+.17*sky)+bounced;
+   if(light.z==1.)beam*=vec3(1.13,1.07,.97);
+   if(kind==3.) {
+     // Backlit leaf edges transmit some sunlight through the crown.
+     float rim=pow(1.-clamp(abs(dot(view,normal)),0.,1.),2.);
+     c+=vec3(.132,.126,.041)*rim*(light.z==2.?.18:1.);
+   }
+ }
  c*=fill+beam*sun;
+ if(scal.z>.02&&kind==0.){
+   vec3 halfVector=normalize(view+normalize(vec3(light.xy,1.)));
+   float glint=pow(max(0.,dot(normal,halfVector)),18.);
+   c+=glint*sun*.11*vec3(1.,.95,.87);
+ }
  outColor=vec4(mix(c,haze(light.z),fog),1.);
 }`;
 
@@ -247,4 +298,34 @@ void main(){
   vec2 p=uv*.5+.5;
   outColor=texture(background,p);
   gl_FragDepth=texture(depth,p).r;
+}`;
+
+// Draw the animated mesh a second time along the sun direction onto
+// the local terrain triangle. The distance is solved on its tilted plane.
+export const castVS = `#version 300 es
+layout(location=0) in vec3 position;
+uniform vec3 center;
+uniform vec4 turn;
+uniform vec3 scal;
+uniform vec3 light;
+uniform vec3 anchor;
+uniform vec2 slope;
+void main(){
+  float h=(position.z-anchor.z-dot(position.xy-anchor.xy,slope))/(1.-dot(light.xy,slope));
+  vec3 d=position-max(0.,h)*vec3(light.xy,1.)-center+vec3(0.,0.,.011);
+  vec2 p=vec2(dot(d.xy,turn.xy*vec2(1.,-1.)),dot(d.xy,turn.yx));
+  float depth=p.y*turn.w+d.z*turn.z;
+  gl_Position=vec4(p.x*scal.x,(d.z*turn.w-p.y*turn.z)*scal.y,-.038*scal.z*depth,1.-scal.z*depth);
+}`;
+// Always sample the clean plaza. Where limbs overlap the same pixel
+// receives the same colour, even when student silhouettes cross.
+export const castFS = `#version 300 es
+precision highp float;
+uniform sampler2D background;
+uniform vec3 light;
+out vec4 outColor;
+void main(){
+  vec3 original=texelFetch(background,ivec2(gl_FragCoord.xy),0).rgb;
+  vec3 shade=light.z==1.?vec3(.59,.66,.79):vec3(.67,.73,.81);
+  outColor=vec4(original*shade,1.);
 }`;

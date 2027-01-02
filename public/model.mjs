@@ -1,4 +1,14 @@
-import { sceneVS, sceneFS, sunVS, sunFS, skyVS, skyFS, backdropFS } from "./lighting.mjs";
+import {
+  sceneVS,
+  sceneFS,
+  sunVS,
+  sunFS,
+  skyVS,
+  skyFS,
+  backdropFS,
+  castVS,
+  castFS,
+} from "./lighting.mjs";
 import { walkingGroup, student } from "./walkers.mjs";
 import { library } from "./architecture.mjs";
 // North-up SWEREF coordinates in metres, with positive y towards the south.
@@ -265,6 +275,20 @@ function program(gl, vs, fs) {
   uniform.use = () => gl.useProgram(pg);
   return uniform;
 }
+// Use the very same diagonal and cell origin as the ground draw call.
+// The survey samples are bilinear but the rendered cells are triangles.
+export function terrainPlane(x, y, z) {
+  const u = 5600 + 40 * Math.floor((x - 5600) / 40),
+    v = 6760 + 40 * Math.floor((y - 6760) / 40);
+  const a = z(u, v),
+    d = z(u + 40, v + 40);
+  const dx = x - u,
+    dy = y - v;
+  const h = dx > dy ? z(u + 40, v) : z(u, v + 40);
+  const sx = (dx > dy ? h - a : d - h) / 40,
+    sy = (dx > dy ? d - h : h - a) / 40;
+  return { x, y, z: a + dx * sx + dy * sy, sx, sy };
+}
 export function renderer(canvas, blocks, z, trees) {
   const gl = canvas.getContext("webgl2", {
     antialias: true,
@@ -277,6 +301,10 @@ export function renderer(canvas, blocks, z, trees) {
   const backdrop = program(gl, skyVS, backdropFS);
   gl.uniform1i(backdrop("background"), 4);
   gl.uniform1i(backdrop("depth"), 5);
+  const cast = program(gl, castVS, castFS);
+  gl.uniform1i(cast("background"), 4);
+  const anchor = cast("anchor"),
+    gradient = cast("slope");
   const loc = program(gl, sceneVS, sceneFS);
   gl.clearColor(0.92, 0.93, 0.91, 1);
   gl.enable(gl.DEPTH_TEST);
@@ -483,10 +511,34 @@ export function renderer(canvas, blocks, z, trees) {
     loc.use();
     if (!list.length) return;
     figures.clear();
-    for (const person of list) student(figures.vertex, person, z, sunlight);
+    const ranges = [];
+    for (const person of list) {
+      const first = figures.get().length / 9;
+      const plane = terrainPlane(person.x, person.y, z);
+      student(
+        figures.vertex,
+        person,
+        (x, y) => plane.z + (x - plane.x) * plane.sx + (y - plane.y) * plane.sy,
+        sunlight,
+      );
+      // The final six vertices are the soft contact patch at the feet.
+      ranges.push({ first, count: figures.get().length / 9 - first - 6, plane });
+    }
     const array = figures.get();
     gl.bindBuffer(gl.ARRAY_BUFFER, crowd);
     gl.bufferData(gl.ARRAY_BUFFER, array, gl.STREAM_DRAW);
+    if (sunlight[2] !== 2) {
+      cast.use();
+      gl.depthMask(false);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
+      for (const { first, count, plane } of ranges) {
+        gl.uniform3f(anchor, plane.x, plane.y, plane.z);
+        gl.uniform2f(gradient, plane.sx, plane.sy);
+        gl.drawArrays(gl.TRIANGLES, first, count);
+      }
+      gl.depthMask(true);
+      loc.use();
+    }
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     paint({ buf: crowd, n: array.length / 9 });
@@ -513,13 +565,15 @@ export function renderer(canvas, blocks, z, trees) {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.enable(gl.DEPTH_TEST);
     }
-    loc.use();
+    for (const pass of c.square ? [cast, loc] : [loc]) {
+      pass.use();
+      gl.uniform3fv(pass("light"), light);
+      gl.uniform3f(pass("center"), c.x, c.y, cam.z0);
+      gl.uniform4f(pass("turn"), cam.co, cam.si, cam.ct, cam.st);
+      gl.uniform3f(pass("scal"), 2 / c.span, (2 * w) / h / c.span, cam.k);
+    }
     gl.uniform3fv(loc("shadowArea"), patch);
-    gl.uniform3fv(loc("light"), light);
     gl.uniform1f(loc("pixels"), canvas.width / c.span);
-    gl.uniform3f(loc("center"), c.x, c.y, cam.z0);
-    gl.uniform4f(loc("turn"), cam.co, cam.si, cam.ct, cam.st);
-    gl.uniform3f(loc("scal"), 2 / c.span, (2 * w) / h / c.span, cam.k);
     gl.uniform3fv(loc("region"), region);
     paint(soil);
     if (c.tilt === 0 || c.span > 7100) return;

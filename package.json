@@ -1,6 +1,6 @@
 {
   "name": "afterclass",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "description": "A 3D simulation of study-space recommendations at the Växjö campus.",
   "type": "module",

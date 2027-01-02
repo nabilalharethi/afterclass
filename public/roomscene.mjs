@@ -5,10 +5,11 @@ import { depth as D, ceiling as H } from "./rooms.mjs";
 // Weld only matching points of the same material for smooth character normals.
 // Keep one local mesh per occupant until this room's textures are released.
 const models = new WeakMap();
-function figure(m, id) {
+function figure(m, id, close) {
+  const cacheKey = close ? -id : id;
   let group = models.get(m);
   if (!group) models.set(m, (group = new Map()));
-  if (group.has(id)) return group.get(id);
+  if (group.has(cacheKey)) return group.get(cacheKey);
   const buffer = [],
     ids = [],
     parts = [],
@@ -26,7 +27,7 @@ function figure(m, id) {
       ids.push(points.get(key));
       buffer.push(a, b, c, color, lit, u, v, tex);
     },
-    { x: 0, y: 0, id, angle: Math.PI / 2, seated: true },
+    { x: 0, y: 0, id, angle: Math.PI / 2, seated: true, close },
     () => 0,
     undefined,
     null,
@@ -56,8 +57,8 @@ function figure(m, id) {
   const normals = new Float32Array(ids.length * 3);
   for (let i = 0; i < ids.length; i++) normals.set(ids[i], i * 3);
   lids.deltas = new Float32Array(lids.deltas);
-  group.set(id, { id, raw, normals, parts: new Uint8Array(parts), lids });
-  return group.get(id);
+  group.set(cacheKey, { id, raw, normals, parts: new Uint8Array(parts), lids });
+  return group.get(cacheKey);
 }
 
 // Local metres. +Y looks out through the windows and Z is up.
@@ -331,13 +332,20 @@ export function roomScene(room, m, light, selected = -1) {
     box(x - 0.232, cy - 0.228, 0.414, 0.464, 0.456, 0.063, color, m.felt);
     backrest(x, cy, color);
     if (occupied) {
-      const model = figure(m, id ?? i + 224);
+      const model = figure(m, id ?? i + 224, i === selected);
       const { raw } = model;
       actors.push({ ...model, x, y: cy, start: cursor });
       for (let j = 0; j < raw.length; j += 8) {
         const tex = raw[j + 7],
           z = raw[j + 2];
-        const shade = tex === m.knit ? 1.12 : tex === m.hair ? 1.08 : 0.92;
+        const shade =
+          tex === m.knit || tex === m.rib
+            ? 1.1
+            : tex === m.hair
+              ? 1.03
+              : tex === m.skin
+                ? 0.99
+                : 0.92;
         vertex(
           x + raw[j],
           cy + raw[j + 1],

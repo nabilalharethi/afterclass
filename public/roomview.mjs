@@ -123,6 +123,7 @@ export function createRoomView(redraw) {
         ? follow
         : (plan.people.findLast((p) => room.desks.some((s) => s.id === p.id))?.id ?? 0);
     $("across").hidden = !target || preset === "across";
+    $("detail").hidden = focus < 0 || preset !== "across";
     $("typing").hidden = focus < 0 || preset === "typing";
     $("roomHelp").textContent =
       focus >= 0
@@ -265,9 +266,11 @@ export function createRoomView(redraw) {
     canvas.focus({ preventScroll: true });
   }
   $("across").onclick = () => focusDesk("across");
+  $("detail").onclick = () => focusDesk("close");
   $("typing").onclick = () => focusDesk("typing");
   $("entrance").onclick = () => {
     preset = "";
+    $("detail").hidden = true;
     $("typing").hidden = !follow || selected < 0;
     $("across").hidden = !target;
     if (follow && selected >= 0) $("findSeat").textContent = "Find #" + follow;
@@ -305,7 +308,7 @@ export function createRoomView(redraw) {
     leave,
     update,
     stop,
-    version: () => (view() === "typing" ? "v7/" : view() === "across" ? "v6/" : "v5/"),
+    version: () => ({ close: "v8/", typing: "v7/", across: "v6/" })[view()] ?? "v5/",
     settle: () => paint(),
     params: () => [...zone.value.split("/"), light.value, follow, ...(view() ? [view()] : [])],
     capture() {

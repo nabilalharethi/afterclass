@@ -88,7 +88,9 @@ export function illumination(vertices, m, room, light, actors = []) {
   define(m.floor, 0.88, 0, 0, 0.08);
   define(m.felt, 0.94, 0, 0, 0.06);
   define(m.knit, 0.87, 0, 0, 0.065);
-  define(m.hair, 0.62);
+  define(m.rib, 0.89, 0, 0, 0.052);
+  define(m.hair, 0.61, 0, 0, -2);
+  define(m.skin, 0.62, 0, 0, -1);
   for (const t of m.faces ?? []) define(t, 0.68, 0, 0, -1);
   define(m.sky, 1, 0, 1);
   define(m.display, 0.24, 0, 0.96);

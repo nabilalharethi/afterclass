@@ -78,6 +78,20 @@ void main(){
   vec3 ao=1.-.33*(1.-abs(n))*(1.-smoothstep(vec3(.0),vec3(.32),distances));
   ambient*=ao.x*ao.y*ao.z;
   vec3 color=base*ambient;
+  // Broad fabric sheen and an elongated highlight along combed fibres.
+  float grazing=pow(1.-clamp(dot(n,v),0.,1.),3.);
+  if(prop.w < -1.5){
+    vec3 halfVector=normalize(v+normalize(vec3(.35,.68,.74)));
+    vec3 tangent=dFdx(world)*dFdy(uv.x)-dFdy(world)*dFdx(uv.x);
+    tangent*=inversesqrt(max(1.e-20,dot(tangent,tangent)));
+    float a=dot(tangent,halfVector);
+    float band=pow(max(0.,1.-a*a),21.);
+    color+=vec3(.11,.087,.07)*band*lum*(.15+.85*sky)*(.34+.66*top);
+  } else if(prop.w < 0.){
+    color+=base*vec3(.17,.085,.055)*(.48+.52*grazing);
+  } else if(prop.x>.85 && prop.w>.04) {
+    color+=vec3(.029,.033,.039)*(.35+sky)*grazing;
+  }
   vec3 strip=night?vec3(1.,.77,.51):vec3(1.,.90,.74);
   color+=strip*pool*(night?9.:2.25)*reflectance(base,n,v,lamp,max(rough,.47),prop.y);
   if(!night){

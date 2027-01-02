@@ -43,7 +43,7 @@ const modelText = `<h3>How fast will the seats fill?</h3>
 <p>These forecasts describe a simulated world. Training and evaluation share assumptions about speed and departure. No live data or measured forecast performance at Linnaeus University is available.</p>`;
 const walkText = `<h3>Walk through a study area</h3>
 <p>Drag to look around. With the room focused, use W and S to walk, A and D to move sideways, or the arrow keys to walk and turn. On touchscreens, hold the arrows. Entrance restores the starting view. Use the room menu to change areas.</p>
-<p>The small plan shows your position. Green chairs are available. Blue chairs show arrivals and grey chairs were already occupied. Gold marks the selected desk. Find free desk moves the camera to an open desk without reserving it. Entering from a seated student's arrival shows their illustrative desk. View a numbered arrival or choose Across desk to face a seated student. Keyboard moves over the shoulder. Chair side brings you back. Press Play at 1× to watch students type, blink and shift in their chairs. Pausing freezes both movement and occupancy. Walking inside never changes the clock or the simulation.</p>
+<p>The small plan shows your position. Green chairs are available. Blue chairs show arrivals and grey chairs were already occupied. Gold marks the selected desk. Find free desk moves the camera to an open desk without reserving it. Entering from a seated student's arrival shows their illustrative desk. View a numbered arrival or choose Across desk to face a seated student. From Across desk, choose Close-up to see the student’s face. Keyboard moves over the shoulder. Chair side brings you back. Press Play at 1× to watch students type, blink and shift in their chairs. Pausing freezes both movement and occupancy. Walking inside never changes the clock or the simulation.</p>
 <p>The rooms, lighting and views through the windows are illustrative. The face textures depict fictional adults and repeat across the simulation. This is not a map for indoor navigation.</p>`;
 const roomText = `<h3>Illustrative study areas</h3>
 <p>The seven library names and their study types follow the <a href="https://www.lnu.se/globalassets/dokument---gemensamma/bibliotek/pa-biblioteket/aktivitetszoner-ubvaxjo.pdf">university’s study-zone overview</a>. Silent is for individual study. Quiet allows low conversation. Social permits discussion.</p>
@@ -939,7 +939,8 @@ function restore() {
           (extra.length === 5 &&
             +extra[3] > 0 &&
             ((version === "v6" && extra[4] === "across") ||
-              (version === "v7" && extra[4] === "typing")))) &&
+              (version === "v7" && extra[4] === "typing") ||
+              (version === "v8" && extra[4] === "close")))) &&
           stops.includes(extra[0]) &&
           /^\d$/.test(extra[1]) &&
           +extra[1] < roomNames(extra[0]).length &&
@@ -965,9 +966,10 @@ function restore() {
       valid(q) &&
       exists("view", view) &&
       exists("layer", layer) &&
-      (["v4", "v5", "v6", "v7"].includes(version) ? /^\d{1,4}(?:\.\d{1,20})?$/ : /^\d{1,4}$/).test(
-        time,
-      )
+      (["v4", "v5", "v6", "v7", "v8"].includes(version)
+        ? /^\d{1,4}(?:\.\d{1,20})?$/
+        : /^\d{1,4}$/
+      ).test(time)
     ) {
       $("layer").value = layer;
       $("light").value = version === "v3" ? extra[0] : "day";
@@ -977,7 +979,7 @@ function restore() {
       change(q, true, +time);
       restoring = false;
       map.go(view);
-      if (["v5", "v6", "v7"].includes(version))
+      if (["v5", "v6", "v7", "v8"].includes(version))
         visit(extra[0], +extra[1], +extra[3], extra[2], extra[4]);
       else if (version === "v4") {
         studentId = +extra[0];
@@ -1012,7 +1014,7 @@ async function start() {
     "flat",
   ];
   for (const id of buttons) $(id).disabled = true;
-  const preview = /^#v[567]\//.test(location.hash) ? loadSurfaces() : null;
+  const preview = /^#v[5678]\//.test(location.hash) ? loadSurfaces() : null;
   const res = await fetch("campus.bin");
   if (!res.ok) throw Error("Missing campus data");
   const data = await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).json();

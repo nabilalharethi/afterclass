@@ -507,6 +507,7 @@ export function setupMap(data, routes, select) {
   }
   return {
     go,
+    ground,
     track,
     update,
     image,

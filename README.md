@@ -10,6 +10,18 @@ A lecture ends at noon. Ninety-six students need somewhere to study. The library
 
 AfterClass replays this decision at Linnaeus University's Växjö campus. Paths come from a real map. People, schedules and seat counts are simulated. This is an independent research prototype by Nabil Al-Harethi.
 
+## Plan a study break
+
+[Plan a 30-minute break from K to D](https://www.nabil.se/research/afterclass/index.html#v9/96/mixed/typical/none/100/coordinated/campus/routes/0/K/D/30/any/75/2/auto). You leave at noon, walk at 75 m/min and want to arrive two minutes early. The planner suggests studying in Lugnet from 12:04 to 12:26. Both walks fit. Change **Next class** to M and the recommendation moves to Building G.
+
+![AfterClass break planner showing both walks, departure times and the three study options](break-planner.webp)
+
+**Why this stop?** explains how the forecast changes the decision. In the default experiment, Building B saves 28 metres of walking compared with the library. Each option leaves 22 minutes to study, but Building B had a desk in only 82 of 256 simulations. Select a row to compare both walks on the map.
+
+[Plan a discussion for two](https://www.nabil.se/research/afterclass/index.html#v9/96/mixed/typical/none/100/coordinated/campus/routes/0/K/D/30/pair/75/2/auto). Select **Check replay at 12:04** to see two adjacent chairs marked in gold at Entrén. Play the clock to see the pair disappear as the room fills. **Back to plan** keeps your preferences. For three people, the planner checks for three desks in one social room, which can be in different rows.
+
+**Export** saves a link or an offline HTML report. The timetable is hypothetical. Outdoor paths connect approximate meeting points. Allow extra time for indoor travel. The planner does not reserve anything or read live schedules. See [the calculation and limits](DATA.md#planning-a-break).
+
 ## Follow a student
 
 [Start with Student #31](https://www.nabil.se/research/afterclass/index.html#v4/96/mixed/typical/none/100/coordinated/campus/routes/39/31/walk/5/day). Press **Play** to walk from Building K. Switch to **Overhead** to see who is nearby, or jump to **Arrival**. The replay pauses there. Switch plans to compare the same point in the walk, then select **Why this outcome?** for the recommendation and the arrival order.
@@ -124,6 +136,7 @@ Try “Send 120 students from K and close building G.” **Review changes** send
 - [Forecast](public/forecast.mjs) estimates arrivals and [the chart](public/outlook.mjs) compares them with the replay. [Interiors](public/interior.mjs) assigns the same counts to desks for display.
 - [Campus rendering](public/map.mjs) draws the routes and labels. [WebGL geometry](public/model.mjs) and [ground layers](public/streets.mjs) adapt the map renderer from [Walkspan](https://github.com/nabilalharethi/portfolio/tree/03ba4f2dcfeed2efdddcf50ecd6e6066a56eb5d9/public/research/walkspan).
 - [Library geometry](public/architecture.mjs), [lighting](public/lighting.mjs) and [walkers](public/walkers.mjs) render the square from the same outdoor replay. [Model sources and limits](DATA.md#library-square).
+- [Break planning](public/breaks.mjs) ranks two-leg walks using the simulated arrival distribution. [Planner controls and map](public/planner.mjs) show the trade-offs. [Tests](tests/breaks.test.mjs) compare predictions with the seat layout at every occupancy.
 - [Room layout and movement](public/rooms.mjs) use the same occupancy order as the floor plan. [Room controls](public/roomview.mjs) draw the [3D scene](public/roomscene.mjs) with [surface textures](public/materials.mjs) in either [renderer](public/raster.mjs). [Room tests](tests/rooms.test.mjs) check every desk. The [study animation](public/motion.mjs) uses the replay clock for body movement and blinking. [Motion tests](tests/motion.test.mjs) check the camera, poses and shadows.
 - [Daylight](public/daylight.mjs) projects the geometry onto the window wall. [Material shading](public/surfaces.mjs) handles roughness, metal and reflections. [Portraits](public/portrait.mjs) and [clothing and hands](public/attire.mjs) share the same animation clock. [Geometry tests](tests/realism.test.mjs) check camera placement, fingertips and terrain slopes.
 - [Local server](server.mjs) serves the app and [simulation and forecast APIs](DATA.md#local-api) on loopback. [AI service](ai.ts) validates proposals.

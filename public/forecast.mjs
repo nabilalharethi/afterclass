@@ -62,7 +62,7 @@ export function inputs(run, policy) {
 }
 export function forecaster(routes, learned = fit(trainingWalks())) {
   const times = Object.fromEntries(Object.entries(routes).map(([k, r]) => [k, learned(r.metres)]));
-  return ({ seats, followers, advice }) => {
+  return ({ seats, followers, advice }, keepSamples = false) => {
     const rand = random(834729);
     const open = stops.filter((d) => seats[d]);
     const nearest = Object.fromEntries(
@@ -105,6 +105,10 @@ export function forecaster(routes, learned = fit(trainingWalks())) {
           samples.sort();
           const q = (f) => samples[Math.ceil(f * trials) - 1];
           return {
+            // The break planner needs the full empirical distribution to
+            // evaluate room-specific capacity thresholds. Keep the public
+            // forecast and API summaries unchanged by default.
+            ...(keepSamples ? { samples } : {}),
             second: i * step,
             low: q(0.1),
             median: q(0.5),

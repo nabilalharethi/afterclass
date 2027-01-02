@@ -1,3 +1,5 @@
+import { validBreak } from "./breaks.mjs";
+import { createPlanner, method as breakMethod } from "./planner.mjs";
 import { loadSurfaces } from "./materials.mjs";
 import { createRoomView } from "./roomview.mjs";
 import { roomNames } from "./rooms.mjs";
@@ -20,6 +22,7 @@ import {
 } from "./simulation.mjs";
 const $ = (id) => document.getElementById(id);
 let roomView,
+  planner,
   busiest,
   settings,
   run,
@@ -222,11 +225,12 @@ function visit(
   id = 0,
   light = $("light").value === "warm" ? "warm" : "day",
   preset = "",
+  previewSize = 0,
 ) {
   pause();
   if (mode !== "room") previousSpeed = $("speed").value;
   $("speed").value = "1";
-  roomView.enter(d, index, id, light, preset);
+  roomView.enter(d, index, id, light, preset, previewSize);
   switchView("room", d, "all");
   $("roomWorld").focus({ preventScroll: true });
   $("viewer").scrollIntoView({ block: "nearest" });
@@ -240,7 +244,12 @@ function switchView(next, building = currentBuilding(), level = $("level").value
     roomView.leave();
     if (next !== "journey") $("speed").value = previousSpeed;
   }
+  if (next === "planner") {
+    pause();
+    $("planner").scrollTop = 0;
+  }
   mode = next;
+  $("planner").hidden = mode !== "planner";
   $("room").hidden = mode !== "room";
   $("journey").hidden = mode !== "journey";
   if (mode === "journey") prepareTrips();
@@ -262,7 +271,9 @@ function drawExtra() {
   if (!run || mode === "campus") return;
   if (mode === "journey") return drawStudent();
   if (mode === "room") return roomView.update(plan(), t, !!raf);
-  prediction ??= predict(inputs(run, settings.policy));
+  prediction ??= predict(inputs(run, settings.policy), true);
+  if (mode === "planner")
+    return planner.update(run.seats, prediction, settings.policy, settings.students, run.duration);
   if (mode === "forecast") {
     drawForecast(run, plan(), prediction, t);
     $("legend").innerHTML =
@@ -296,6 +307,16 @@ function drawExtra() {
 }
 function initViews() {
   roomView = createRoomView(drawExtra);
+  $("backBreak").onclick = () => switchView("planner");
+  planner = createPlanner(
+    routes,
+    map.ground,
+    (d, index, seconds, group, lighting) => {
+      at(seconds);
+      visit(d, index, 0, lighting, "", group);
+    },
+    dialog,
+  );
   $("visit").onclick = () => visit(stops.includes($("view").value) ? $("view").value : "UB");
   $("visitArea").onclick = () =>
     visit(currentBuilding(), $("level").value === "all" ? 0 : 2 * Number($("level").value));
@@ -338,7 +359,7 @@ function initViews() {
   for (const id of ["cutaway", "chart", "journeyScene"]) observer.observe($(id));
 }
 function outlookCSV() {
-  prediction ??= predict(inputs(run, settings.policy));
+  prediction ??= predict(inputs(run, settings.policy), true);
   const rows = [
     [
       "scenario",
@@ -440,7 +461,7 @@ const sources = `<h3>AfterClass · Växjö campus</h3>
 <p>Most free seats sends everyone to the largest open pool. Nearest building uses each person's shortest walk. Coordinated matches students to slots to minimize total walking distance. If there are too few seats the extra students walk to their nearest open area. A suggestion never reserves a seat.</p>
 <p>Everyone who ignores the suggestion goes to the nearest open building. Seats go to the first arrivals. No one leaves or tries again. Walking speeds vary between 60 and 90 m/min, with departures in the first 45 seconds. The same seeded group is used in each comparison.</p>
 <p>Hypothetical free seats in the library, B and G respectively are 50/30/40 on quiet days, 35/21/28 on typical days and 20/12/16 in exam week. Closing a destination removes its capacity. All seats are modeled as interchangeable.</p>
-${walkText}${roomText}${modelText}
+${walkText}${roomText}${breakMethod}${modelText}
 <p><a href="pilot.html" target="_blank" rel="noopener">Open the arrival worksheet</a> to test a proposed walk with synthetic practice data or aggregate counts.</p>
 <h3>Data and limits</h3>
 <p><a href="https://www.lnu.se/en/student/during-your-studies/bookable-work-places/">Linnaeus University study spaces</a> · <a href="https://www.lnu.se/en/library/about-the-library/study-environment/">Library study zones</a>. Consult university services for actual spaces and booking rules.</p>
@@ -608,6 +629,7 @@ function play() {
 }
 function change(q, redraw = true, seconds) {
   if (!valid(q)) return;
+  if (mode === "room" && roomView.isPreview()) switchView("planner");
   const previous = mode === "journey" && seconds === undefined ? selected() : null;
   pause();
   stop();
@@ -807,26 +829,33 @@ function download(name, content, type) {
 }
 function save() {
   const url = new URL(location.pathname, location.origin);
+  const checking = mode === "room" && roomView.isPreview();
   url.hash =
-    (mode === "room"
-      ? roomView.version()
-      : mode === "journey"
-        ? "v4/"
-        : mode === "campus"
-          ? "v3/"
-          : "v2/") +
+    (mode === "planner" || checking
+      ? "v9/"
+      : mode === "room"
+        ? roomView.version()
+        : mode === "journey"
+          ? "v4/"
+          : mode === "campus"
+            ? "v3/"
+            : "v2/") +
     [
       ...Object.keys(defaults).map((k) => settings[k]),
       $("view").value,
       $("layer").value,
       mode === "room" || mode === "journey" ? t : Math.floor(t),
-      ...(mode === "room"
-        ? roomView.params()
-        : mode === "journey"
-          ? [studentId, $("perspective").value, $("speed").value, $("light").value]
-          : mode === "campus"
-            ? [$("light").value, $("speed").value]
-            : [mode, currentBuilding(), $("level").value]),
+      ...(checking
+        ? [...planner.params(), "replay", $("roomLight").value]
+        : mode === "planner"
+          ? planner.params()
+          : mode === "room"
+            ? roomView.params()
+            : mode === "journey"
+              ? [studentId, $("perspective").value, $("speed").value, $("light").value]
+              : mode === "campus"
+                ? [$("light").value, $("speed").value]
+                : [mode, currentBuilding(), $("level").value]),
     ]
       .map(encodeURIComponent)
       .join("/");
@@ -883,14 +912,14 @@ function save() {
  <style>body{max-width:920px;margin:12px auto;padding:10px;font:15px/1.5 system-ui;color:#172125}h1{font-size:21px}img{width:100%;margin-top:12px}table{border-collapse:collapse;width:100%}td,th{padding:5px;text-align:right;border-bottom:1px solid #ccc}th:first-child,td:first-child{text-align:left}</style>
  <h1>AfterClass · Växjö campus simulation</h1><p>${params}</p>
  <table><tr><th>Plan</th><th>Seated</th><th>Missed</th><th>Mean walk</th></tr>${rows}</table>
- <img src="${viewImage()}" alt="AfterClass simulation view"><p>${$("clock").value} · ${caption()}</p>
+ ${mode === "planner" ? planner.report() : `<img src="${viewImage()}" alt="AfterClass simulation view"><p>${$("clock").value} · ${caption()}</p>`}
  ${sources.replace('href="pilot.html"', 'href="https://www.nabil.se/research/afterclass/pilot.html"').replace(/<a href="campus.bin".*?<\/a>\./, "")}</html>`,
       "text/html",
     );
   };
   dialog(
     "Export",
-    '<p>Share the settings, time and location preset. Campus links include the lighting and replay speed. Student links include the student number and camera too. Room links open paused at 1× and preserve the selected desk view. Manual camera movements and the written request stay private.</p><input id="url" aria-label="Share link" readonly><button id="copy" class="link">Copy link</button>',
+    '<p>Share the settings, time and location preset. Break links include both buildings, timing, space preference and chosen stop. Campus links include the lighting and replay speed. Student links include the student number and camera too. Room links open paused at 1× and preserve the selected desk view. Manual camera movements and the written request stay private.</p><input id="url" aria-label="Share link" readonly><button id="copy" class="link">Copy link</button>',
     [
       ["Plans (CSV)", csv],
       ["Forecast data", outlookCSV],
@@ -909,6 +938,7 @@ function save() {
   };
 }
 function reset() {
+  planner.restore();
   studentId = 31;
   $("perspective").value = "walk";
   switchView("campus", "UB", "all");
@@ -935,6 +965,12 @@ function restore() {
     const exists = (id, v) => [...$(id).options].some((o) => o.value === v);
     if (
       ((version === "v1" && !extra.length) ||
+        (version === "v9" &&
+          (validBreak(extra) ||
+            (extra.length === 9 &&
+              validBreak(extra.slice(0, 7)) &&
+              extra[7] === "replay" &&
+              exists("roomLight", extra[8])))) ||
         (((version === "v5" && extra.length === 4) ||
           (extra.length === 5 &&
             +extra[3] > 0 &&
@@ -966,7 +1002,7 @@ function restore() {
       valid(q) &&
       exists("view", view) &&
       exists("layer", layer) &&
-      (["v4", "v5", "v6", "v7", "v8"].includes(version)
+      (["v4", "v5", "v6", "v7", "v8", "v9"].includes(version)
         ? /^\d{1,4}(?:\.\d{1,20})?$/
         : /^\d{1,4}$/
       ).test(time)
@@ -979,7 +1015,11 @@ function restore() {
       change(q, true, +time);
       restoring = false;
       map.go(view);
-      if (["v5", "v6", "v7", "v8"].includes(version))
+      if (version === "v9") {
+        planner.restore(extra.slice(0, 7));
+        switchView("planner");
+        if (extra[7] === "replay") planner.preview(+time, extra[8]);
+      } else if (["v5", "v6", "v7", "v8"].includes(version))
         visit(extra[0], +extra[1], +extra[3], extra[2], extra[4]);
       else if (version === "v4") {
         studentId = +extra[0];
@@ -1014,7 +1054,10 @@ async function start() {
     "flat",
   ];
   for (const id of buttons) $(id).disabled = true;
-  const preview = /^#v[5678]\//.test(location.hash) ? loadSurfaces() : null;
+  const preview =
+    /^#v[5678]\//.test(location.hash) || /^#v9\/.*\/replay\//.test(location.hash)
+      ? loadSurfaces()
+      : null;
   const res = await fetch("campus.bin");
   if (!res.ok) throw Error("Missing campus data");
   const data = await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).json();

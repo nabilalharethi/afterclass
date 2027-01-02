@@ -1,4 +1,4 @@
-import { illumination } from "./daylight.mjs";
+import { castShadows, illumination } from "./daylight.mjs";
 import { student } from "./walkers.mjs";
 import { depth as D, ceiling as H } from "./rooms.mjs";
 
@@ -11,9 +11,16 @@ function figure(m, id) {
   if (group.has(id)) return group.get(id);
   const buffer = [],
     ids = [],
+    parts = [],
+    lids = { first: -1, deltas: [] },
     points = new Map();
   student(
-    (a, b, c, color, lit, u = 0, v = 0, tex = 0) => {
+    (a, b, c, color, lit, u = 0, v = 0, tex = 0, part = 0, closed) => {
+      if (closed) {
+        if (lids.first === -1) lids.first = parts.length;
+        lids.deltas.push(closed[0] - a, closed[1] - b, closed[2] - c);
+      }
+      parts.push(part);
       const key = [a, b, c].map((x) => Math.round(x * 100000)).join(",") + ":" + tex;
       if (!points.has(key)) points.set(key, [0, 0, 0]);
       ids.push(points.get(key));
@@ -48,7 +55,8 @@ function figure(m, id) {
   }
   const normals = new Float32Array(ids.length * 3);
   for (let i = 0; i < ids.length; i++) normals.set(ids[i], i * 3);
-  group.set(id, { raw, normals });
+  lids.deltas = new Float32Array(lids.deltas);
+  group.set(id, { id, raw, normals, parts: new Uint8Array(parts), lids });
   return group.get(id);
 }
 
@@ -65,7 +73,7 @@ export function roomScene(room, m, light, selected = -1) {
     oak = 0xfef5e7;
   let data = new Float32Array(9 * 8192),
     cursor = 0;
-  const smooth = [];
+  const actors = [];
   function vertex(x, y, z, color, b, u = 0, v = 0, tex = 0, glow = false) {
     const value = glow
       ? b
@@ -323,8 +331,9 @@ export function roomScene(room, m, light, selected = -1) {
     box(x - 0.232, cy - 0.228, 0.414, 0.464, 0.456, 0.063, color, m.felt);
     backrest(x, cy, color);
     if (occupied) {
-      const { raw, normals } = figure(m, id ?? i + 224);
-      smooth.push([cursor / 3, normals]);
+      const model = figure(m, id ?? i + 224);
+      const { raw } = model;
+      actors.push({ ...model, x, y: cy, start: cursor });
       for (let j = 0; j < raw.length; j += 8) {
         const tex = raw[j + 7],
           z = raw[j + 2];
@@ -342,6 +351,19 @@ export function roomScene(room, m, light, selected = -1) {
       }
       box(x - 0.189, y - 0.337, 0.761, 0.378, 0.251, 0.014, 0x808689);
       box(x - 0.16, y - 0.279, 0.776, 0.32, 0.153, 0.001, 0x41494b);
+      // Raised keycaps and a long space bar on the front row.
+      for (let row = 0; row < 6; row++) {
+        for (let key = 0; key < 14; key++) {
+          const space = row === 0 && key === 4;
+          if (row === 0 && key > 4 && key < 10) continue;
+          const left = x - 0.155 + key * 0.022 + (row % 2) * 0.003;
+          const top = y - 0.275 + row * 0.0248;
+          const width = space ? 0.129 : 0.019;
+          flat(left, top, 0.78, width, 0.021, 0x20272d);
+          face(left, top, 0.777, width, 0.003, 0x10161b);
+          if (!space) flat(left + 0.004, top + 0.011, 0.7802, 0.004, 0.002, 0xb8c3c6);
+        }
+      }
       box(x - 0.047, y - 0.334, 0.776, 0.094, 0.051, 0.001, 0x939d9e);
       box(x - 0.189, y - 0.083, 0.773, 0.378, 0.019, 0.248, 0x2d3539);
       // Two seams and a hinge along the aluminium display casing.
@@ -375,6 +397,14 @@ export function roomScene(room, m, light, selected = -1) {
   }
   const vertices = data.subarray(0, cursor),
     normals = new Float32Array(cursor / 3);
-  for (const [offset, part] of smooth) normals.set(part, offset);
-  return { vertices, normals, maps: m.maps, light: illumination(vertices, m, room, light) };
+  for (const actor of actors) normals.set(actor.normals, actor.start / 3);
+  const scene = {
+    vertices,
+    normals,
+    actors,
+    maps: m.maps,
+    light: illumination(vertices, m, room, light, actors),
+  };
+  castShadows(scene);
+  return scene;
 }

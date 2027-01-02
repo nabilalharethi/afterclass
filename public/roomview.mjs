@@ -1,6 +1,7 @@
 import { stops, names } from "./simulation.mjs";
 import { studyRoom, roomNames, approach, clamp, stepCamera, depth } from "./rooms.mjs";
 import { materials, loadSurfaces, surfacesLoaded } from "./materials.mjs";
+import { poseRoom } from "./motion.mjs";
 import { roomScene } from "./roomscene.mjs";
 import { roomRenderer } from "./raster.mjs";
 
@@ -51,7 +52,7 @@ export function createRoomView(redraw) {
     zone = $("zone"),
     light = $("roomLight");
   let requested = surfacesLoaded(),
-    opposite = false,
+    preset = "",
     target = 0;
   let render,
     room,
@@ -84,7 +85,7 @@ export function createRoomView(redraw) {
     clearTimeout(still);
     if (moving) still = setTimeout(() => paint(), 160);
   }
-  function update(plan, t) {
+  function update(plan, t, playing = false) {
     const [d, n] = zone.value.split("/");
     if (!requested) {
       requested = true;
@@ -103,27 +104,37 @@ export function createRoomView(redraw) {
       textures = materials(next, light.value);
     }
     const focus = next.desks.findIndex((p) => p.id === follow);
-    if (!cam || changed) {
-      selected = focus;
-      opposite = opposite && focus >= 0;
-      cam = approach(next, focus, opposite);
+    const recenter = !cam || changed;
+    if (recenter) {
+      if (changed || follow) selected = focus;
+      if (focus < 0) preset = "";
+      cam = approach(next, selected, preset);
     } else if (follow) selected = focus;
     else if (next.desks[selected]?.state !== "open") selected = -1;
     room = next;
     const token = [key, selected, follow, ...room.desks.map((p) => p.id ?? p.state)].join("/");
-    if (token === sceneKey && active) return;
+    if (token === sceneKey && active && !recenter) {
+      if (poseRoom(scene, t)) paint(playing);
+      return;
+    }
     // From the entrance, focus the most recent seated arrival in this area.
     target =
       focus >= 0
         ? follow
         : (plan.people.findLast((p) => room.desks.some((s) => s.id === p.id))?.id ?? 0);
-    $("across").hidden = !target || opposite;
+    $("across").hidden = !target || preset === "across";
+    $("typing").hidden = focus < 0 || preset === "typing";
+    $("roomHelp").textContent =
+      focus >= 0
+        ? "Play at 1× to watch Student #" + follow + " study · Drag to look around"
+        : "Drag to look around · Walk with WASD or arrow keys";
     $("across").textContent = focus >= 0 ? "Across desk" : "View #" + target;
     $("across").title = "Look across the desk at simulated Student #" + target;
 
     active = true;
+    if (token !== sceneKey) scene = roomScene(room, textures, light.value, selected);
     sceneKey = token;
-    scene = roomScene(room, textures, light.value, selected);
+    poseRoom(scene, t);
     const seats = room.closed
       ? "Closed in this simulation"
       : room.free + " of " + room.desks.length + " desks free";
@@ -132,7 +143,7 @@ export function createRoomView(redraw) {
     $("findSeat").hidden = focus < 0 && !room.free;
     $("findSeat").textContent =
       focus >= 0
-        ? opposite
+        ? preset
           ? "Chair side"
           : "Find #" + follow
         : selected < 0 || room.free < 2
@@ -150,7 +161,7 @@ export function createRoomView(redraw) {
         ". " +
         (focus >= 0 ? "Gold chair marks Student #" + follow + "." : ""),
     );
-    paint();
+    paint(playing);
   }
   function stop() {
     drag = null;
@@ -163,12 +174,13 @@ export function createRoomView(redraw) {
     stop();
     active = false;
   }
-  function enter(d, index, student = 0, lighting = "day", across = false) {
+  function enter(d, index, student = 0, lighting = "day", view = "") {
     leave();
     zone.value = d + "/" + index;
     light.value = lighting;
     follow = student;
-    opposite = across;
+    selected = -1;
+    preset = view;
     cam = null;
   }
   function move(now) {
@@ -244,17 +256,19 @@ export function createRoomView(redraw) {
       }
     };
   }
-  $("across").onclick = () => {
+  function focusDesk(view) {
     if (!target) return;
     follow = target;
-    opposite = true;
+    preset = view;
     cam = null;
-    sceneKey = null;
     redraw();
     canvas.focus({ preventScroll: true });
-  };
+  }
+  $("across").onclick = () => focusDesk("across");
+  $("typing").onclick = () => focusDesk("typing");
   $("entrance").onclick = () => {
-    opposite = false;
+    preset = "";
+    $("typing").hidden = !follow || selected < 0;
     $("across").hidden = !target;
     if (follow && selected >= 0) $("findSeat").textContent = "Find #" + follow;
     cam = approach(room);
@@ -262,7 +276,7 @@ export function createRoomView(redraw) {
     canvas.focus({ preventScroll: true });
   };
   $("findSeat").onclick = () => {
-    opposite = false;
+    preset = "";
     if (!room.desks.some((p) => p.id === follow)) {
       follow = 0;
       for (let j = 1; j <= room.desks.length; j++) {
@@ -273,27 +287,27 @@ export function createRoomView(redraw) {
         }
       }
     }
-    cam = approach(room, selected);
-    sceneKey = null;
+    cam = null;
     redraw();
     canvas.focus({ preventScroll: true });
   };
   zone.onchange = () => {
-    opposite = false;
+    preset = "";
     follow = 0;
     cam = null;
     redraw();
   };
   light.onchange = redraw;
   new ResizeObserver(() => paint()).observe(canvas);
-  const across = () => opposite && selected >= 0 && follow > 0;
+  const view = () => (selected >= 0 && follow > 0 ? preset : "");
   return {
     enter,
     leave,
     update,
     stop,
-    across,
-    params: () => [...zone.value.split("/"), light.value, follow, ...(across() ? ["across"] : [])],
+    version: () => (view() === "typing" ? "v7/" : view() === "across" ? "v6/" : "v5/"),
+    settle: () => paint(),
+    params: () => [...zone.value.split("/"), light.value, follow, ...(view() ? [view()] : [])],
     capture() {
       paint();
       return canvas.toDataURL("image/jpeg", 0.92);

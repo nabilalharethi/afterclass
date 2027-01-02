@@ -72,7 +72,7 @@ function hardware(canvas, gl) {
   for (const param of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
     gl.texParameteri(gl.TEXTURE_2D, param, gl.CLAMP_TO_EDGE);
   gl.activeTexture(gl.TEXTURE0);
-  let mesh, materials;
+  let mesh, materials, poseTime;
   return (scene, c, lens) => {
     if (materials !== scene.maps) {
       materials = scene.maps;
@@ -103,10 +103,40 @@ function hardware(canvas, gl) {
       gl.activeTexture(gl.TEXTURE0);
       mesh = scene.vertices;
       gl.bindBuffer(gl.ARRAY_BUFFER, normals);
-      gl.bufferData(gl.ARRAY_BUFFER, scene.normals, gl.STATIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, scene.normals, gl.DYNAMIC_DRAW);
       gl.bindBuffer(gl.ARRAY_BUFFER, positions);
-      gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.STATIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.DYNAMIC_DRAW);
+    } else if (poseTime !== scene.time) {
+      // Keep furniture and materials resident while the clock advances.
+      if (scene.light.fixed) {
+        gl.activeTexture(gl.TEXTURE1);
+        gl.texSubImage2D(
+          gl.TEXTURE_2D,
+          0,
+          0,
+          0,
+          resolution,
+          resolution,
+          gl.RED,
+          gl.FLOAT,
+          scene.light.field,
+        );
+        gl.activeTexture(gl.TEXTURE0);
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, positions);
+      for (const { start, parts } of scene.actors)
+        gl.bufferSubData(gl.ARRAY_BUFFER, start * 4, mesh, start, parts.length * 9);
+      gl.bindBuffer(gl.ARRAY_BUFFER, normals);
+      for (const { start, parts } of scene.actors)
+        gl.bufferSubData(
+          gl.ARRAY_BUFFER,
+          (start / 3) * 4,
+          scene.normals,
+          start / 3,
+          parts.length * 3,
+        );
     }
+    poseTime = scene.time;
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.uniform3f(eye, c.x, c.y, eyeZ);

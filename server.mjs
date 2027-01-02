@@ -16,6 +16,8 @@ const types = {
   ...Object.fromEntries(
     [
       "app",
+      "breaks",
+      "planner",
       "journey",
       "rooms",
       "roomview",

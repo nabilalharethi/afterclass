@@ -18,6 +18,20 @@ The shared strategy picks the largest open pool once. The nearest strategy minim
 
 The map counts current arrivals in Student routes mode. Final demand shows all students sent to each building compared with its original vacancies. The sidebar always compares final outcomes. Simulation results are conditional on this one cohort. A single run does not estimate a population effect.
 
+## Planning a break
+
+The planner models a separate visitor or group leaving at noon. The six scenario settings describe the surrounding crowd. Choosing a study stop does not change the crowd, place a reservation or contribute another arrival. The visitor picks a starting building, next class, break length, type of space, walking speed and early arrival buffer. There is no timetable connection.
+
+Each option uses two walks on the same undirected campus graph as the simulation. The second follows the route from the next class to the study building in reverse. Each leg rounds up to whole minutes. Study minutes equal the break length minus both walks and the early arrival buffer, with a lower bound of zero. Indoor travel, checking in, searching for a seat and trying a second location take no time in this calculation.
+
+For each building the planner evaluates the 256 noon forecast samples at the estimated arrival minute. It checks the fixed illustrative seating order for a matching desk. Quiet accepts quiet or silent rooms. Pairs need neighboring desks in the same row and on the same side of the aisle in a social room. Teams of three need three places in one social room. Buildings B and G have no assigned noise zones.
+
+In this model nobody leaves. A seat with zero-based order *k* remains free when at most *k* new students have been seated. For a pair the smaller of the two orders determines the last count at which both remain open. The room that remains suitable longest therefore covers every simulated arrival count in which any room in that building is suitable. This shortcut depends on the fixed fill order and makes no claim about real seating behavior.
+
+Expected study time is available study minutes multiplied by the fraction of samples with space. A failed visit contributes zero minutes. Ties favor a higher chance of space, then a shorter total walk. Closed or unsuitable buildings and options with zero time or zero successes receive no recommendation. The room check shows a separate replay, which can disagree with the forecast. If the replay ends before arrival, its final occupancy persists.
+
+A v9 link adds the two buildings, break length, preference, speed, buffer and selected alternative (or `auto`). A replay check adds `replay` and the room lighting. The planner always departs at noon. The replay clock in the link preserves the point being inspected in the simulation. The browser retains the samples for this calculation without changing the public forecast API.
+
 ## Follow a student
 
 The three plans use the same student IDs, starting buildings, departures and speeds. The replay looks up the selected ID separately in each plan. Each result uses the actual destination after the decision to follow advice. It counts earlier arrivals there, breaking exact ties by ascending ID. Vacancies immediately before arrival are the initial capacity minus the number ahead, with a minimum of zero. Arrival times use full precision internally. The clock displays whole seconds.

@@ -82,6 +82,22 @@ export function approach(room, seat = -1, view = false) {
     };
   return { x: x - side * 0.86, y: y - 2.56, yaw: side * 0.427, pitch: -0.32 };
 }
+// Stand in the aisle behind the proposed desks. Show both rows from
+// the entrance when the suggested group is spread across the room.
+export function previewCamera(room) {
+  const seats = room.suggested?.map((i) => room.desks[i]) ?? [];
+  if (!seats.length || seats.some((p) => p.y !== seats[0].y)) return approach(room);
+  if (seats.length === 1) return approach(room, room.suggested[0]);
+  const x = seats.reduce((s, p) => s + p.x, 0) / seats.length;
+  const cam = {
+    x: x * 0.83,
+    y: seats[0].y - 2.67,
+    yaw: Math.atan2(x * 0.17, 2.1),
+    pitch: -0.42,
+    lens: 0.91,
+  };
+  return canStand(room, cam.x, cam.y) ? cam : approach(room);
+}
 export function stepCamera(room, cam, right, forward) {
   const co = Math.cos(cam.yaw),
     si = Math.sin(cam.yaw);

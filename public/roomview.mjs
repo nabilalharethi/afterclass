@@ -1,5 +1,14 @@
+import { previewSeats } from "./breaks.mjs";
 import { stops, names } from "./simulation.mjs";
-import { studyRoom, roomNames, approach, clamp, stepCamera, depth } from "./rooms.mjs";
+import {
+  studyRoom,
+  roomNames,
+  approach,
+  previewCamera,
+  clamp,
+  stepCamera,
+  depth,
+} from "./rooms.mjs";
 import { materials, loadSurfaces, surfacesLoaded } from "./materials.mjs";
 import { poseRoom } from "./motion.mjs";
 import { roomScene } from "./roomscene.mjs";
@@ -27,7 +36,7 @@ function locator(room, c, selected) {
       p.y - 0.99,
       0.74,
       0.57,
-      i === selected
+      i === selected || room.suggested?.includes(i)
         ? "#df8a15"
         : { open: "#087961", closed: "#969b99", prior: "#626b77", new: "#2a5c9d" }[p.state],
     );
@@ -53,6 +62,7 @@ export function createRoomView(redraw) {
     light = $("roomLight");
   let requested = surfacesLoaded(),
     preset = "",
+    previewSize = 0,
     target = 0;
   let render,
     room,
@@ -103,16 +113,23 @@ export function createRoomView(redraw) {
       materialKey = key;
       textures = materials(next, light.value);
     }
+    if (previewSize) next.suggested = previewSeats(next.desks, previewSize);
     const focus = next.desks.findIndex((p) => p.id === follow);
     const recenter = !cam || changed;
     if (recenter) {
       if (changed || follow) selected = focus;
       if (focus < 0) preset = "";
-      cam = approach(next, selected, preset);
+      cam = previewSize ? previewCamera(next) : approach(next, selected, preset);
     } else if (follow) selected = focus;
     else if (next.desks[selected]?.state !== "open") selected = -1;
     room = next;
-    const token = [key, selected, follow, ...room.desks.map((p) => p.id ?? p.state)].join("/");
+    const token = [
+      key,
+      selected,
+      follow,
+      previewSize,
+      ...room.desks.map((p) => p.id ?? p.state),
+    ].join("/");
     if (token === sceneKey && active && !recenter) {
       if (poseRoom(scene, t)) paint(playing);
       return;
@@ -129,6 +146,21 @@ export function createRoomView(redraw) {
       focus >= 0
         ? "Play at 1× to watch Student #" + follow + " study · Drag to look around"
         : "Drag to look around · Walk with WASD or arrow keys";
+    if (previewSize) {
+      const match =
+        previewSize === 2 ? "adjacent seats" : previewSize === 3 ? "desks in this room" : "desk";
+      $("roomHelp").textContent = room.suggested.length
+        ? "Replay · " +
+          (previewSize === 1 ? "One free desk" : previewSize + " free " + match) +
+          " marked in gold. No reservation."
+        : "Replay · " +
+          (previewSize === 1
+            ? "No free desk"
+            : previewSize === 2
+              ? "No adjacent pair available"
+              : "Fewer than three desks free") +
+          ".";
+    }
     $("across").textContent = focus >= 0 ? "Across desk" : "View #" + target;
     $("across").title = "Look across the desk at simulated Student #" + target;
 
@@ -141,7 +173,8 @@ export function createRoomView(redraw) {
       : room.free + " of " + room.desks.length + " desks free";
     $("roomName").textContent = room.name + " · " + room.kind;
     $("roomFree").textContent = seats + (focus >= 0 ? " · #" + follow : "");
-    $("findSeat").hidden = focus < 0 && !room.free;
+    $("backBreak").hidden = !previewSize;
+    $("findSeat").hidden = !!previewSize || (focus < 0 && !room.free);
     $("findSeat").textContent =
       focus >= 0
         ? preset
@@ -175,8 +208,9 @@ export function createRoomView(redraw) {
     stop();
     active = false;
   }
-  function enter(d, index, student = 0, lighting = "day", view = "") {
+  function enter(d, index, student = 0, lighting = "day", view = "", group = 0) {
     leave();
+    previewSize = group;
     zone.value = d + "/" + index;
     light.value = lighting;
     follow = student;
@@ -259,6 +293,7 @@ export function createRoomView(redraw) {
   }
   function focusDesk(view) {
     if (!target) return;
+    previewSize = 0;
     follow = target;
     preset = view;
     cam = null;
@@ -295,6 +330,7 @@ export function createRoomView(redraw) {
     canvas.focus({ preventScroll: true });
   };
   zone.onchange = () => {
+    previewSize = 0;
     preset = "";
     follow = 0;
     cam = null;
@@ -308,6 +344,7 @@ export function createRoomView(redraw) {
     leave,
     update,
     stop,
+    isPreview: () => previewSize > 0,
     version: () => ({ close: "v8/", typing: "v7/", across: "v6/" })[view()] ?? "v5/",
     settle: () => paint(),
     params: () => [...zone.value.split("/"), light.value, follow, ...(view() ? [view()] : [])],

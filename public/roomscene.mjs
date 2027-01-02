@@ -289,14 +289,14 @@ export function roomScene(room, m, light, selected = -1) {
   }
   for (const [i, { x, y, state, id }] of room.desks.entries()) {
     const occupied = state === "new" || state === "prior";
-    const color =
-      i === selected
-        ? 0xd89a2e
-        : state === "open"
-          ? 0x21856f
-          : state === "new"
-            ? 0x366396
-            : 0x626e76;
+    const highlighted = i === selected || room.suggested?.includes(i);
+    const color = highlighted
+      ? 0xd89a2e
+      : state === "open"
+        ? 0x21856f
+        : state === "new"
+          ? 0x366396
+          : 0x626e76;
     for (const dx of [-0.614, 0.614])
       for (const dy of [-0.3, 0.3])
         box(x + dx - 0.021, y + dy - 0.021, 0, 0.042, 0.042, 0.727, 0x535a5c);
@@ -398,7 +398,7 @@ export function roomScene(room, m, light, selected = -1) {
       box(x - 0.492, y - 0.241, 0.761, 0.092, 0.183, 0.009, metal);
       flat(x - 0.486, y - 0.235, 0.771, 0.08, 0.17, 0x19303f, m.metal);
     }
-    if (i === selected) {
+    if (highlighted) {
       box(x - 0.093, cy - 0.269, 0.74, 0.186, 0.018, 0.052, 0xffda73);
       for (const dx of [-0.673, 0.668]) box(x + dx, y - 0.39, 0.755, 0.005, 0.78, 0.008, 0xf2bc59);
     }

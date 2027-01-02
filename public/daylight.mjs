@@ -2,13 +2,19 @@ import { depth, ceiling } from "./rooms.mjs";
 
 // A light-space depth buffer shared by the GPU and CPU. Project onto the
 // window wall along the daylight direction. At each texel, keep the largest
-// room Y (the surface closest to the window). Only rebuild on scene changes.
+// room Y (the surface closest to the window). Cache the fixed architecture.
 export const resolution = 768;
-export function windowDepth(vertices, slope, half, outside) {
+export function windowDepth(
+  vertices,
+  slope,
+  half,
+  outside,
+  field = new Float32Array(resolution ** 2),
+) {
   const N = resolution,
     sx = N / (2 * half),
     sz = N / ceiling;
-  const field = new Float32Array(N * N);
+
   const x = (i) => (vertices[i] + (depth - vertices[i + 1]) * slope[0] + half) * sx;
   const z = (i) => (vertices[i + 2] + (depth - vertices[i + 1]) * slope[1]) * sz;
   for (let i = 0; i < vertices.length; i += 27) {
@@ -51,7 +57,23 @@ export function windowDepth(vertices, slope, half, outside) {
   return field;
 }
 
-export function illumination(vertices, m, room, light) {
+// Character triangles occupy contiguous ranges. Draw only these over a
+// clean copy of the static depth map to avoid trails when the pose changes.
+export function castShadows({ light, actors, vertices }) {
+  if (!light.fixed) return;
+  light.field.set(light.fixed);
+  for (const { start, parts } of actors) {
+    windowDepth(
+      vertices.subarray(start, start + parts.length * 9),
+      light.slope,
+      light.half,
+      -1,
+      light.field,
+    );
+  }
+}
+
+export function illumination(vertices, m, room, light, actors = []) {
   const night = light === "evening",
     warm = light === "warm";
   const slope = warm ? [0.4, 0.248] : [-0.31, 0.59];
@@ -71,12 +93,25 @@ export function illumination(vertices, m, room, light) {
   define(m.sky, 1, 0, 1);
   define(m.display, 0.24, 0, 0.96);
   define(m.lamp, 1, 0, 1);
+  let field = null,
+    fixed;
+  if (!night) {
+    field = new Float32Array(resolution ** 2);
+    let cursor = 0;
+    for (const { start, parts } of actors) {
+      windowDepth(vertices.subarray(cursor, start), slope, room.half, m.sky, field);
+      cursor = start + parts.length * 9;
+    }
+    windowDepth(cursor ? vertices.subarray(cursor) : vertices, slope, room.half, m.sky, field);
+    if (actors.length) fixed = field.slice();
+  }
   return {
     surfaces,
     slope,
     half: room.half,
     mode: night ? 2 : warm ? 1 : 0,
-    field: night ? null : windowDepth(vertices, slope, room.half, m.sky),
+    field,
+    fixed,
   };
 }
 

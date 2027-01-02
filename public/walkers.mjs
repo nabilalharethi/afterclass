@@ -1,3 +1,4 @@
+import { body } from "./motion.mjs";
 import { features, portrait } from "./portrait.mjs";
 import { position } from "./simulation.mjs";
 
@@ -65,6 +66,7 @@ export function student(vertex, person, elevation, sun, section, layers) {
     const height = seated ? h + (scale - 1) * Math.max(0, h - 0.84) : scale * h;
     return [x + scale * (a * co - b * si), y + scale * (a * si + b * co), z + height];
   }
+  let part = body.fixed;
   function loft(color, rings, forearm = false) {
     let last;
     for (const [a, b, h, rx, ry] of rings) {
@@ -108,6 +110,7 @@ export function student(vertex, person, elevation, sun, section, layers) {
               u / count,
               height * 2.4,
               material,
+              part,
             );
           };
           emit(last[i], i);
@@ -132,6 +135,7 @@ export function student(vertex, person, elevation, sun, section, layers) {
       ]),
     );
   for (const side of [-1, 1]) {
+    part = body.fixed;
     const stride = side * Math.cos(phase);
     const swing = Math.max(0, side * Math.sin(phase));
     const ankle = seated ? 0.34 : 0.32 * stride - 0.115 * swing;
@@ -170,6 +174,7 @@ export function student(vertex, person, elevation, sun, section, layers) {
       ? [0.053, side * 0.226, 0.8, 0.087, 0.078]
       : [arm * 0.62, side * 0.248, 1.139 + lift, 0.072, 0.077];
     if (seated) {
+      part = body.sleeve;
       // Bend the sleeve at the elbow and taper the knit cuff toward the keyboard.
       const tone = id % 2 === 0 ? 0.017 : 0;
       loft(
@@ -190,6 +195,7 @@ export function student(vertex, person, elevation, sun, section, layers) {
         ],
         true,
       );
+      part = body.palm;
       loft(
         skin,
         [
@@ -201,16 +207,24 @@ export function student(vertex, person, elevation, sun, section, layers) {
         ],
         true,
       );
-      for (let k = 0; k < 4; k++)
-        ellipsoid(
+      for (let k = 0; k < 4; k++) {
+        part = body.finger + k;
+        const b = side * (0.061 + 0.018 * k);
+        const tip = 0.55 + tone - 0.012 * Math.abs(k - 1);
+        loft(
           skin,
-          0.503 + tone - 0.012 * Math.abs(k - 1),
-          side * (0.064 + 0.017 * k),
-          0.798,
-          0.046,
-          0.008,
-          0.01,
+          [
+            [0.464 + tone, b, 0.808, 0.011, 0.009],
+            [tip - 0.042, b, 0.81, 0.011, 0.0088],
+            [tip - 0.023, b, 0.805, 0.009, 0.0084],
+            [tip - 0.006, b, 0.798, 0.0076, 0.0078],
+            [tip, b, 0.797, 0.0056, 0.0058],
+            [tip + 0.003, b, 0.797, 0.001, 0.001],
+          ],
+          true,
         );
+      }
+      part = body.palm;
       ellipsoid(skin, 0.455, side * 0.048, 0.799, 0.036, 0.012, 0.014);
     } else {
       loft(skin, [
@@ -219,6 +233,7 @@ export function student(vertex, person, elevation, sun, section, layers) {
         [arm + 0.133, side * 0.244, 0.952 + lift, 0.039, 0.029],
       ]);
     }
+    part = body.torso;
     loft(jacket, [
       ...(seated
         ? [
@@ -238,7 +253,14 @@ export function student(vertex, person, elevation, sun, section, layers) {
           ]
         : []),
       [0.015, side * 0.221, 1.328 + lift, 0.081, 0.078],
-      [0.04, side * 0.182, 1.438 + lift, 0.105, 0.075],
+      ...(seated
+        ? [
+            [0.026, side * 0.203, 1.385 + lift, 0.099, 0.085],
+            [0.04, side * 0.187, 1.422 + lift, 0.102, 0.083],
+            [0.04, side * 0.181, 1.448 + lift, 0.088, 0.071],
+            [0.04, side * 0.171, 1.464 + lift, 0.062, 0.051],
+          ]
+        : [[0.04, side * 0.182, 1.438 + lift, 0.105, 0.075]]),
       [0.04, side * 0.149, 1.478 + lift, 0.01, 0.01],
     ]);
   }
@@ -306,7 +328,13 @@ export function student(vertex, person, elevation, sun, section, layers) {
     [0.067, 0, 1.56 + lift, 0.063, 0.056],
   ]);
   if (seated && layers?.faces?.length) {
-    portrait(id, world, vertex, layers);
+    portrait(
+      id,
+      world,
+      (a, b, c, color, lit, u, v, tex, closed) =>
+        vertex(a, b, c, color, lit, u, v, tex, body.head, closed),
+      layers,
+    );
     return;
   }
   loft(skin, [

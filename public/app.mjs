@@ -43,7 +43,7 @@ const modelText = `<h3>How fast will the seats fill?</h3>
 <p>These forecasts describe a simulated world. Training and evaluation share assumptions about speed and departure. No live data or measured forecast performance at Linnaeus University is available.</p>`;
 const walkText = `<h3>Walk through a study area</h3>
 <p>Drag to look around. With the room focused, use W and S to walk, A and D to move sideways, or the arrow keys to walk and turn. On touchscreens, hold the arrows. Entrance restores the starting view. Use the room menu to change areas.</p>
-<p>The small plan shows your position. Green chairs are available. Blue chairs show arrivals and grey chairs were already occupied. Gold marks the selected desk. Find free desk moves the camera to an open desk without reserving it. Entering from a seated student's arrival shows their illustrative desk. View a numbered arrival or choose Across desk to face a seated student. Chair side brings you back. Playback changes occupancy. Walking inside never changes the clock or the simulation.</p>
+<p>The small plan shows your position. Green chairs are available. Blue chairs show arrivals and grey chairs were already occupied. Gold marks the selected desk. Find free desk moves the camera to an open desk without reserving it. Entering from a seated student's arrival shows their illustrative desk. View a numbered arrival or choose Across desk to face a seated student. Keyboard moves over the shoulder. Chair side brings you back. Press Play at 1× to watch students type, blink and shift in their chairs. Pausing freezes both movement and occupancy. Walking inside never changes the clock or the simulation.</p>
 <p>The rooms, lighting and views through the windows are illustrative. The face textures depict fictional adults and repeat across the simulation. This is not a map for indoor navigation.</p>`;
 const roomText = `<h3>Illustrative study areas</h3>
 <p>The seven library names and their study types follow the <a href="https://www.lnu.se/globalassets/dokument---gemensamma/bibliotek/pa-biblioteket/aktivitetszoner-ubvaxjo.pdf">university’s study-zone overview</a>. Silent is for individual study. Quiet allows low conversation. Social permits discussion.</p>
@@ -215,15 +215,18 @@ function chooseBuilding(building, level = "all") {
   );
   $("level").value = level;
 }
+let previousSpeed;
 function visit(
   d,
   index = 0,
   id = 0,
   light = $("light").value === "warm" ? "warm" : "day",
-  across = false,
+  preset = "",
 ) {
   pause();
-  roomView.enter(d, index, id, light, across);
+  if (mode !== "room") previousSpeed = $("speed").value;
+  $("speed").value = "1";
+  roomView.enter(d, index, id, light, preset);
   switchView("room", d, "all");
   $("roomWorld").focus({ preventScroll: true });
   $("viewer").scrollIntoView({ block: "nearest" });
@@ -233,7 +236,10 @@ function switchView(next, building = currentBuilding(), level = $("level").value
     pause();
     map.track();
   }
-  if (mode === "room" && next !== "room") roomView.leave();
+  if (mode === "room" && next !== "room") {
+    roomView.leave();
+    if (next !== "journey") $("speed").value = previousSpeed;
+  }
   mode = next;
   $("room").hidden = mode !== "room";
   $("journey").hidden = mode !== "journey";
@@ -255,7 +261,7 @@ function showInside(d) {
 function drawExtra() {
   if (!run || mode === "campus") return;
   if (mode === "journey") return drawStudent();
-  if (mode === "room") return roomView.update(plan(), t);
+  if (mode === "room") return roomView.update(plan(), t, !!raf);
   prediction ??= predict(inputs(run, settings.policy));
   if (mode === "forecast") {
     drawForecast(run, plan(), prediction, t);
@@ -517,6 +523,7 @@ function stop() {
   $("send").disabled = false;
 }
 function pause() {
+  if (raf && mode === "room") roomView.settle();
   cancelAnimationFrame(raf);
   raf = 0;
   $("play").textContent = run && (t >= run.duration || finished()) ? "Replay" : "Play";
@@ -586,7 +593,7 @@ function play() {
   let start = performance.now();
   function tick(now) {
     const delta = (now - start) / 1000;
-    if (mode === "journey" && delta < 1 / 30) {
+    if ((mode === "journey" || mode === "room") && delta < 1 / 30) {
       raf = requestAnimationFrame(tick);
       return;
     }
@@ -802,9 +809,7 @@ function save() {
   const url = new URL(location.pathname, location.origin);
   url.hash =
     (mode === "room"
-      ? roomView.across()
-        ? "v6/"
-        : "v5/"
+      ? roomView.version()
       : mode === "journey"
         ? "v4/"
         : mode === "campus"
@@ -885,7 +890,7 @@ function save() {
   };
   dialog(
     "Export",
-    '<p>Share the settings, time and location preset. Campus links include the lighting and replay speed. Student links include the student number and camera too. Room links open at the entrance or at the selected student’s desk. Manual camera movements and the written request stay private.</p><input id="url" aria-label="Share link" readonly><button id="copy" class="link">Copy link</button>',
+    '<p>Share the settings, time and location preset. Campus links include the lighting and replay speed. Student links include the student number and camera too. Room links open paused at 1× and preserve the selected desk view. Manual camera movements and the written request stay private.</p><input id="url" aria-label="Share link" readonly><button id="copy" class="link">Copy link</button>',
     [
       ["Plans (CSV)", csv],
       ["Forecast data", outlookCSV],
@@ -931,7 +936,10 @@ function restore() {
     if (
       ((version === "v1" && !extra.length) ||
         (((version === "v5" && extra.length === 4) ||
-          (version === "v6" && extra.length === 5 && extra[4] === "across" && +extra[3] > 0)) &&
+          (extra.length === 5 &&
+            +extra[3] > 0 &&
+            ((version === "v6" && extra[4] === "across") ||
+              (version === "v7" && extra[4] === "typing")))) &&
           stops.includes(extra[0]) &&
           /^\d$/.test(extra[1]) &&
           +extra[1] < roomNames(extra[0]).length &&
@@ -957,21 +965,20 @@ function restore() {
       valid(q) &&
       exists("view", view) &&
       exists("layer", layer) &&
-      (version === "v4" || version === "v5" || version === "v6"
-        ? /^\d{1,4}(?:\.\d{1,20})?$/
-        : /^\d{1,4}$/
-      ).test(time)
+      (["v4", "v5", "v6", "v7"].includes(version) ? /^\d{1,4}(?:\.\d{1,20})?$/ : /^\d{1,4}$/).test(
+        time,
+      )
     ) {
       $("layer").value = layer;
       $("light").value = version === "v3" ? extra[0] : "day";
-      $("speed").value = version === "v3" ? extra[1] : "15";
       switchView("campus", "UB", "all");
+      $("speed").value = version === "v3" ? extra[1] : "15";
       restoring = true;
       change(q, true, +time);
       restoring = false;
       map.go(view);
-      if (version === "v5" || version === "v6")
-        visit(extra[0], +extra[1], +extra[3], extra[2], version === "v6");
+      if (["v5", "v6", "v7"].includes(version))
+        visit(extra[0], +extra[1], +extra[3], extra[2], extra[4]);
       else if (version === "v4") {
         studentId = +extra[0];
         $("perspective").value = extra[1];
@@ -1005,7 +1012,7 @@ async function start() {
     "flat",
   ];
   for (const id of buttons) $(id).disabled = true;
-  const preview = /^#v[56]\//.test(location.hash) ? loadSurfaces() : null;
+  const preview = /^#v[567]\//.test(location.hash) ? loadSurfaces() : null;
   const res = await fetch("campus.bin");
   if (!res.ok) throw Error("Missing campus data");
   const data = await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).json();

@@ -34,11 +34,15 @@ The gold ring identifies one illustrative desk. The strip shows the whole buildi
 
 [Find Student #31](https://www.nabil.se/research/afterclass/index.html#v5/96/mixed/typical/none/100/coordinated/campus/routes/228/UB/0/warm/31) at the gold chair. Rewind to 12:03:47, just before the simulated arrival, and advance one second. The chair changes from free to occupied. **Floor plan** takes you to the matching level. The room and the plan use the same seat assignments.
 
-### Across the desk
+### Across the desk and over the shoulder
 
 [See Student #31 at the desk](https://www.nabil.se/research/afterclass/index.html#v6/96/mixed/typical/none/100/coordinated/campus/routes/228/UB/0/warm/31/across). Switch between **Daylight**, **Low sun** and **Evening**. Watch how the window frames cast shadows across the floor and how the light changes on the desktop, the sweater and the metal laptop. The seat count stays fixed until you move the timeline.
 
 ![Student 31 at a laptop in Lugnet, viewed from across the desk](across-desk.webp)
+
+[Watch Student #31 type](https://www.nabil.se/research/afterclass/index.html#v7/96/mixed/typical/none/100/coordinated/campus/routes/228/UB/0/warm/31/typing). Press **Play** at **1×**. In the **Keyboard** view, watch the hands alternate, pause and start again. Switch to **Across desk** to see a blink around 12:03:52 and a change of posture a few seconds later. Pause or rewind to inspect a pose. The same instant restores the same movement and shadows.
+
+![View over Student 31’s shoulder with both hands on the laptop keyboard](keyboard.webp)
 
 Use **Chair side** to return to the gold chair or **Entrance** for the whole room. From the entrance, a numbered **View** button opens the latest simulated arrival in that room. **Across desk** faces the student you are following. Export saves a link to this view or an offline report with a picture.
 
@@ -46,7 +50,7 @@ Each room is a separate 3D scene. The architectural layouts, window views and li
 
 ## See the library up close
 
-Choose **Watch library arrivals** to jump to the busiest part of the approach for your scenario. Select **Eye level** to stand in the square. Drag to look around or use the arrow keys. Pause, rewind, then choose **Go inside** to see how many desks are still free at that instant.
+Choose **Watch library arrivals** to jump to the busiest part of the approach for your scenario. Select **Eye level** to stand in the square. Look for the cycle racks, planted beds and raised lettering on the library. Drag to look around or use the arrow keys. Pause, rewind, then choose **Go inside** to see how many desks are still free at that instant.
 
 ![Simulated walkers approaching the glazed library façade at low sun](library-square.webp)
 
@@ -116,7 +120,7 @@ Try “Send 120 students from K and close building G.” **Review changes** send
 - [Forecast](public/forecast.mjs) estimates arrivals and [the chart](public/outlook.mjs) compares them with the replay. [Interiors](public/interior.mjs) assigns the same counts to desks for display.
 - [Campus rendering](public/map.mjs) draws the routes and labels. [WebGL geometry](public/model.mjs) and [ground layers](public/streets.mjs) adapt the map renderer from [Walkspan](https://github.com/nabilalharethi/portfolio/tree/03ba4f2dcfeed2efdddcf50ecd6e6066a56eb5d9/public/research/walkspan).
 - [Library geometry](public/architecture.mjs), [lighting](public/lighting.mjs) and [walkers](public/walkers.mjs) render the square from the same outdoor replay. [Model sources and limits](DATA.md#library-square).
-- [Room layout and movement](public/rooms.mjs) use the same occupancy order as the floor plan. [Room controls](public/roomview.mjs) draw the [3D scene](public/roomscene.mjs) with [surface textures](public/materials.mjs) in either [renderer](public/raster.mjs). [Room tests](tests/rooms.test.mjs) check every desk.
+- [Room layout and movement](public/rooms.mjs) use the same occupancy order as the floor plan. [Room controls](public/roomview.mjs) draw the [3D scene](public/roomscene.mjs) with [surface textures](public/materials.mjs) in either [renderer](public/raster.mjs). [Room tests](tests/rooms.test.mjs) check every desk. The [study animation](public/motion.mjs) uses the replay clock for body movement and blinking. [Motion tests](tests/motion.test.mjs) check the camera, poses and shadows.
 - [Daylight](public/daylight.mjs) projects the geometry onto the window wall. [Material shading](public/surfaces.mjs) handles roughness, metal and reflections. [Character geometry](public/portrait.mjs) shapes the heads of seated figures.
 - [Local server](server.mjs) serves the app and [simulation and forecast APIs](DATA.md#local-api) on loopback. [AI service](ai.ts) validates proposals.
 - [Tests](tests/simulation.test.mjs) check route distances, assignment optimality on small cases, capacity, replay consistency and the model boundary.

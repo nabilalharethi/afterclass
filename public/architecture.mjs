@@ -164,4 +164,227 @@ export function library(vertex, base, height) {
       box(x + 0.19, y - 0.05, g + 0.72 + 0.138 * i, i % 2 ? 0.42 : 0.54, 0.03, 0.021, frame);
     box(x - 0.04, y - 0.1, g + 2.35, 1.01, 0.44, 0.07, white);
   }
+  // Parking sits to the sides of the simulated approaches. Tubes have
+  // thickness so the frames also read from oblique and elevated cameras.
+  function tube(a, b, r, color, sides = 5) {
+    const [u, v, w] = b.map((q, i) => q - a[i]);
+    const length = Math.hypot(u, v, w);
+    const horizontal = Math.hypot(u, v);
+    const dx = horizontal ? u / horizontal : 1,
+      dy = horizontal ? v / horizontal : 0;
+    let last;
+    for (let i = 0; i <= sides; i++) {
+      const t = (i * Math.PI * 2) / sides,
+        c = r * Math.cos(t),
+        s = (r * Math.sin(t)) / length;
+      const off = [-dy * c - dx * w * s, dx * c - dy * w * s, horizontal * s];
+      const next = [a, b].map((p) => p.map((q, k) => q + off[k]));
+      if (last) panel(last[0], last[1], next[1], next[0], color);
+      last = next;
+    }
+  }
+  function cycle(x, y, angle, color) {
+    const z = ground(x, y);
+    const c = Math.cos(angle),
+      s = Math.sin(angle);
+    const p = (u, v, h) => [x + c * u - s * v, y + s * u + c * v, z + h];
+    const bar = (a, b, r = 0.022, col = color) => tube(p(...a), p(...b), r, col);
+    const rubber = 0x262b30,
+      chrome = 0xb6b8b2,
+      saddle = 0x4c3730;
+    for (const u of [-0.54, 0.54]) {
+      const rim = (theta, r) => p(u + r * Math.cos(theta), 0, 0.341 + r * Math.sin(theta));
+      for (let i = 0; i < 24; i++) {
+        const a = (i * Math.PI) / 12,
+          b = a + Math.PI / 12;
+        tube(rim(a, 0.321), rim(b, 0.321), 0.024, rubber, 5);
+        tube(rim(a, 0.294), rim(b, 0.294), 0.01, chrome, 4);
+        if (i % 2 === 0) tube(p(u, 0, 0.341), rim(a, 0.292), 0.0045, steel, 3);
+      }
+    }
+    const hub = [-0.54, 0, 0.34],
+      crank = [-0.08, 0, 0.307],
+      seat = [-0.205, 0, 0.804],
+      fork = [0.35, 0, 0.777];
+    bar(hub, seat, 0.015);
+    bar(hub, crank, 0.019);
+    bar(crank, seat);
+    bar(crank, fork, 0.029);
+    bar(seat, fork, 0.021);
+    bar([0.54, 0, 0.34], fork, 0.021);
+    bar(fork, [0.296, 0, 0.994], 0.016, chrome);
+    bar(seat, [-0.23, 0, 0.938], 0.016, chrome);
+    bar([-0.326, 0, 0.943], [-0.12, 0, 0.944], 0.043, saddle);
+    bar([0.296, 0, 0.994], [0.38, 0, 1.043], 0.015, chrome);
+    bar([0.38, -0.278, 1.043], [0.38, 0.278, 1.043], 0.014, chrome);
+    for (const sign of [-1, 1]) {
+      bar([0.38, sign * 0.15, 1.043], [0.35, sign * 0.28, 1.05], 0.022, rubber);
+      bar(crank, [-0.08, sign * 0.118, 0.307 + sign * 0.137], 0.014, steel);
+      bar(
+        [-0.08, sign * 0.096, 0.307 + sign * 0.137],
+        [-0.08, sign * 0.186, 0.307 + sign * 0.137],
+        0.023,
+        rubber,
+      );
+    }
+    bar([-0.61, 0, 0.71], [-0.31, 0, 0.71], 0.013, steel);
+    bar(hub, [-0.61, 0, 0.71], 0.009, steel);
+    bar([-0.61, 0, 0.71], [-0.65, 0, 0.71], 0.026, 0xb23b28);
+    bar([0.399, 0, 0.852], [0.454, 0, 0.852], 0.036, white);
+  }
+  for (const [x, y, count] of [
+    [8.9, -16.2, 5],
+    [32.6, -16.9, 4],
+    [50.3, -9.6, 3],
+  ]) {
+    for (let i = 0; i < count; i++) {
+      const u = x + i * 1.14,
+        z = ground(u, y);
+      const left = [u - 0.29, y - 0.27, z + 0.737],
+        right = [u + 0.29, y + 0.27, z + 0.737];
+      tube([u - 0.29, y - 0.27, z - 0.1], left, 0.031, frame);
+      tube(left, right, 0.031, frame);
+      tube(right, [u + 0.29, y + 0.27, z - 0.1], 0.031, frame);
+      if (i !== 2)
+        cycle(
+          u + 0.16,
+          y - 0.12,
+          0.74 + (i % 2) * Math.PI + 0.09 * Math.sin(u),
+          [0xa1432c, 0x243b53, steel, 0x39695e, 0xd19339][i],
+        );
+    }
+  }
+  // Folded steel planting beds with alternating grass blades and spikes of
+  // purple flowers. Keep the planting pattern deterministic on each load.
+  function bed(x, y, w) {
+    const g = ground(x, y);
+    box(x, y, g - 0.2, w, 0.74, 0.69, 0x725343);
+    box(x - 0.022, y - 0.022, g + 0.473, w + 0.044, 0.784, 0.04, 0x9a6f52);
+    box(x + 0.045, y + 0.045, g + 0.515, w - 0.09, 0.65, 0.012, 0x423e31);
+    for (let i = 0; i < w * 22; i++) {
+      const u = x + 0.13 + ((i * 0.713) % (w - 0.26)),
+        v = y + 0.37 + 0.23 * Math.sin(i * 2.7);
+      const h = 0.29 + 0.18 * Math.cos(i * 1.28) + 0.11 * Math.sin(i * 0.65);
+      for (let k = 0; k < 8; k++) {
+        const a = i + k * 2.4,
+          c = Math.cos(a),
+          s = Math.sin(a);
+        const mid = [u + 0.082 * c, v + 0.082 * s, g + 0.52 + 0.64 * h];
+        const tip = [u + 0.247 * c, v + 0.247 * s, g + 0.54 + h * (0.97 + 0.19 * c)];
+        const leaf = [0x899450, 0x6a813f, 0x536d35, 0x96a35b][(i + k) % 4];
+        panel(
+          [u, v, g + 0.52],
+          [mid[0] + 0.024 * s, mid[1] - 0.024 * c, mid[2]],
+          tip,
+          [mid[0] - 0.024 * s, mid[1] + 0.024 * c, mid[2]],
+          leaf,
+        );
+      }
+      if (i % 3 === 0) {
+        const top = [u + 0.033, v - 0.028, g + 0.74 + h];
+        tube([u, v, g + 0.52], top, 0.008, 0x6f803b, 3);
+        tube(top, [u + 0.045, v - 0.04, g + 0.88 + h], 0.029, i % 2 ? 0x806196 : 0x9b85b1, 4);
+      }
+    }
+  }
+  for (const p of [
+    [3, -9.83, 6.1],
+    [18, -13.82, 4.2],
+    [30, -15.88, 2.1],
+    [41, -2.14, 1.66],
+    [46.3, -2.14, 1.67],
+  ])
+    bed(...p);
+  // Raised letters on the dark fascia, in local façade coordinates.
+  const strokes = {
+    B: [
+      [
+        [0, 0],
+        [0, 1],
+        [0.39, 1],
+        [0.54, 0.95],
+        [0.61, 0.85],
+        [0.61, 0.68],
+        [0.54, 0.58],
+        [0.39, 0.52],
+        [0, 0.52],
+      ],
+      [
+        [0.39, 0.52],
+        [0.56, 0.46],
+        [0.64, 0.35],
+        [0.64, 0.17],
+        [0.57, 0.06],
+        [0.42, 0],
+        [0, 0],
+      ],
+    ],
+    I: [
+      [
+        [0, 0],
+        [0, 1],
+      ],
+    ],
+    L: [
+      [
+        [0, 1],
+        [0, 0],
+        [0.58, 0],
+      ],
+    ],
+    O: [
+      Array.from({ length: 25 }, (_, i) => [
+        0.36 + 0.36 * Math.cos((i * Math.PI) / 12),
+        0.5 + 0.5 * Math.sin((i * Math.PI) / 12),
+      ]),
+    ],
+    T: [
+      [
+        [0, 1],
+        [0.7, 1],
+      ],
+      [
+        [0.35, 1],
+        [0.35, 0],
+      ],
+    ],
+    E: [
+      [
+        [0.62, 1],
+        [0, 1],
+        [0, 0],
+        [0.62, 0],
+      ],
+      [
+        [0, 0.51],
+        [0.53, 0.51],
+      ],
+    ],
+    K: [
+      [
+        [0, 1],
+        [0, 0],
+      ],
+      [
+        [0, 0.35],
+        [0.62, 1],
+      ],
+      [
+        [0.24, 0.6],
+        [0.66, 0],
+      ],
+    ],
+  };
+  let pen = 10.4;
+  for (const letter of "BIBLIOTEK") {
+    for (const path of strokes[letter]) {
+      let last;
+      for (const [x, z] of path) {
+        const p = [pen + x, -0.277, 8.85 + 0.9 * z];
+        if (last) tube(last, p, 0.061, white, 8);
+        last = p;
+      }
+    }
+    pen += letter === "I" ? 0.42 : 1.04;
+  }
 }

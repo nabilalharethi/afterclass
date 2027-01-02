@@ -52,11 +52,19 @@ export function canStand(room, x, y) {
     !room.obstacles.some(([l, b, u, t]) => x > l - r && x < u + r && y > b - r && y < t + r)
   );
 }
-export function approach(room, seat = -1, across = false) {
+export function approach(room, seat = -1, view = false) {
   if (seat < 0) return { x: room.half - 1.18, y: 0.58, yaw: -0.76, pitch: -0.13 };
   const { x, y } = room.desks[seat];
   const side = Math.sign(x) || 1;
-  if (across)
+  if (view === "typing")
+    return {
+      x: x - side * 1.28,
+      y: y - 1.36,
+      yaw: side * 0.868,
+      pitch: -0.442,
+      lens: 3.8,
+    };
+  if (view)
     return {
       x: x - side * 0.64,
       y: y + 0.79,

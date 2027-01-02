@@ -76,6 +76,36 @@ export function portrait(id, point, vertex, layer) {
         : [...p, 0xffffff, shade, (index === 0 ? 0.516 : 0.5) + span * a, v, face];
     });
   }
+  // Upper lids follow the two eye sockets. Each vertex has both an open
+  // and a closed position in the same local frame as the rest of the head.
+  for (const sign of [-1, 1]) {
+    const center = [0.428, 0.417, 0.423, 0.407][index];
+    const eye = (index === 0 ? 0.516 : 0.5) + sign * 0.166;
+    for (const lash of [false, true])
+      patch(lash ? 1 : 3, 12, (j, u) => {
+        const t = u * 2 - 1;
+        const arch = Math.sqrt(1 - t * t);
+        const tx = eye + 0.094 * t;
+        const a = (tx - (index === 0 ? 0.516 : 0.5)) / 0.351;
+        const b = Math.sqrt(1 - a * a);
+        const y = 0.089 * a;
+        const x = 0.075 + 0.109 * b + 0.007 * Math.exp(-42 * a * a);
+        const base = center - 0.056 * arch;
+        const fraction = lash ? 1 : j / 3;
+        const v = base + 0.103 * fraction * arch + (lash ? j * 0.011 * arch : 0);
+        const closed = position(x + 0.005 * arch, y, 1.741 - v * 0.219);
+        const open = position(x - 0.003, y, 1.741 - (base + 0.009 * fraction) * 0.219);
+        return [
+          ...open,
+          lash ? hair : 0xffffff,
+          0.97,
+          tx,
+          0.512 + fraction * 0.027,
+          lash ? 0 : face,
+          closed,
+        ];
+      });
+  }
   function oval(x, y, z, rx, ry, rz, color, material = 0, rings = 6, sectors = 10) {
     patch(rings, sectors, (j, u) => {
       const t = (j / rings) * Math.PI,
